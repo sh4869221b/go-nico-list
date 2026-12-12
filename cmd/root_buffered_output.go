@@ -55,7 +55,11 @@ func (b *bufferedOutput) addTarget(target inputTarget, order int, items []string
 func (b *bufferedOutput) write(out io.Writer, inputs jsonInputs, cfg *RootConfig) outputWriteResult {
 	items := b.items
 	if cfg.JSONOutput {
-		items = flattenTargetItems(b.targets, b.itemCount, cfg.NoSortOutput)
+		if cfg.NoSortOutput && !cfg.DedupeOutput && len(b.targets) == 1 {
+			items = b.targets[0].Items
+		} else {
+			items = flattenTargetItems(b.targets, b.itemCount, cfg.NoSortOutput)
+		}
 	} else if len(b.batches) > 0 {
 		// Buffered line output is always sorted, so sparse and dense
 		// batches can be accumulated separately.
@@ -76,7 +80,7 @@ func (b *bufferedOutput) write(out io.Writer, inputs jsonInputs, cfg *RootConfig
 		sortTargetResults(b.targets)
 		payload := buildJSONOutput(inputs, b.invalidInputs, b.targets, b.errors, items)
 		// Encode before writing so invalid strings cannot leave a partial JSON object.
-		encoded, err := json.Marshal(payload)
+		encoded, err := json.Marshal(&payload)
 		if err != nil {
 			return outputWriteResult{err: err}
 		}

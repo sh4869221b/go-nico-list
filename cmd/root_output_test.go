@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -21,6 +23,31 @@ func TestWriteLineOutputBatchesWrites(t *testing.T) {
 	}
 	if out.writes > 2 {
 		t.Fatalf("expected batched writes, got %d writes", out.writes)
+	}
+}
+
+func TestWriteLineOutputWithLongID(t *testing.T) {
+	items := []string{"sm1", "sm" + strings.Repeat("9", 12<<10), "sm3"}
+	want := nicoWatchURLPrefix + strings.Join(items, "\n"+nicoWatchURLPrefix) + "\n"
+
+	var out bytes.Buffer
+	result := newLineOutputWriter(&out).writeBatch(items, true)
+	if result.err != nil || result.count != len(items) || out.String() != want {
+		t.Fatalf("count=%d, err=%v, output matches=%t", result.count, result.err, out.String() == want)
+	}
+
+	out.Reset()
+	writes := 0
+	short := writerFunc(func(p []byte) (int, error) {
+		writes++
+		if writes == 2 {
+			p = p[:len(p)/2]
+		}
+		return out.Write(p)
+	})
+	result = newLineOutputWriter(short).writeBatch(items, true)
+	if !errors.Is(result.err, io.ErrShortWrite) || result.count != 1 || !strings.HasPrefix(want, out.String()) {
+		t.Fatalf("count=%d, err=%v, output is prefix=%t", result.count, result.err, strings.HasPrefix(want, out.String()))
 	}
 }
 

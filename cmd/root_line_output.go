@@ -11,37 +11,25 @@ type outputWriteResult struct {
 	err   error
 }
 
-type outputByteCounter struct {
-	out     io.Writer
-	written int64
-}
-
-func (w *outputByteCounter) Write(p []byte) (int, error) {
-	n, err := w.out.Write(p)
-	w.written += int64(n)
-	return n, err
-}
-
 type lineOutputWriter struct {
-	buffer  *bufio.Writer
-	counter *outputByteCounter
+	out    io.Writer
+	buffer []byte
 }
 
 func newLineOutputWriter(out io.Writer) lineOutputWriter {
-	counter := &outputByteCounter{out: out}
-	return lineOutputWriter{buffer: bufio.NewWriter(counter), counter: counter}
+	return lineOutputWriter{out: out, buffer: make([]byte, 0, 4096)}
 }
 
 // writeBatch counts complete records even when stdout accepts a partial write.
 func (w lineOutputWriter) writeBatch(items []string, withURL bool) outputWriteResult {
-	w.counter.written = 0
-	err := writeLineBatch(w.buffer, items, withURL)
-	written, err := flushOutput(w.counter.out, w.counter.written, err)
+	prefix := ""
+	if withURL {
+		prefix = nicoWatchURLPrefix
+	}
+	written, err := w.writeLines(items, prefix)
+	written, err = flushOutput(w.out, written, err)
 	if err != nil {
-		lineOverhead := int64(1) // newline
-		if withURL {
-			lineOverhead += int64(len(nicoWatchURLPrefix))
-		}
+		lineOverhead := int64(len(prefix) + 1)
 		count := 0
 		for _, item := range items {
 			written -= int64(len(item)) + lineOverhead
@@ -67,20 +55,42 @@ func flushOutput(out io.Writer, written int64, err error) (int64, error) {
 	return written, err
 }
 
-// writeLineBatch flushes the completed batch while retaining the buffer for reuse.
-func writeLineBatch(writer *bufio.Writer, items []string, withURL bool) error {
+// writeLines flushes the completed batch while retaining the buffer for reuse.
+func (w lineOutputWriter) writeLines(items []string, prefix string) (int64, error) {
+	buffer := w.buffer
+	var written int64
+	flush := func() error {
+		n, err := w.out.Write(buffer)
+		written += int64(n)
+		if n < len(buffer) && err == nil {
+			err = io.ErrShortWrite
+		}
+		buffer = buffer[:0]
+		return err
+	}
 	for _, item := range items {
-		if withURL {
-			if _, err := writer.WriteString(nicoWatchURLPrefix); err != nil {
-				return err
+		if len(item) < cap(buffer)-len(buffer)-len(prefix) {
+			buffer = append(buffer, prefix...)
+			buffer = append(buffer, item...)
+			buffer = append(buffer, '\n')
+			continue
+		}
+		// Keep memory bounded even for an ID larger than the buffer.
+		for _, part := range [...]string{prefix, item, "\n"} {
+			for len(part) > cap(buffer)-len(buffer) {
+				n := cap(buffer) - len(buffer)
+				buffer = append(buffer, part[:n]...)
+				if err := flush(); err != nil {
+					return written, err
+				}
+				part = part[n:]
 			}
-		}
-		if _, err := writer.WriteString(item); err != nil {
-			return err
-		}
-		if err := writer.WriteByte('\n'); err != nil {
-			return err
+			buffer = append(buffer, part...)
 		}
 	}
-	return writer.Flush()
+	if len(buffer) > 0 {
+		err := flush()
+		return written, err
+	}
+	return written, nil
 }

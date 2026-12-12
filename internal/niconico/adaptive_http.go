@@ -24,9 +24,14 @@ func adaptiveHTTPAttempt(client *http.Client, req *http.Request, attempt int, re
 		if err := control.waitAdaptiveReady(ctx, retryAt); err != nil {
 			return nil, err
 		}
-		started := timeNow()
+		var started time.Time
+		if control.metrics != nil {
+			started = timeNow()
+		}
 		err := control.acquire(ctx)
-		control.metrics.observe("semaphore_wait", timeNow().Sub(started))
+		if control.metrics != nil {
+			control.metrics.observe("semaphore_wait", timeNow().Sub(started))
+		}
 		if err != nil {
 			control.metrics.addCounter("wait_cancellations", 1)
 			return nil, err
@@ -64,25 +69,30 @@ func (c *HTTPControl) waitAdaptiveReady(ctx context.Context, retryAt time.Time) 
 			c.metrics.addCounter("wait_cancellations", 1)
 			return err
 		}
-		now := timeNow()
 		c.mu.Lock()
 		ready := c.adaptive.readyAt()
 		c.mu.Unlock()
 		if retryAt.After(ready) {
 			ready = retryAt
 		}
+		if ready.IsZero() {
+			return nil
+		}
+		now := timeNow()
 		delay := ready.Sub(now)
 		if delay <= 0 {
 			return nil
 		}
 		err := sleepFn(ctx, delay)
-		elapsed := max(0, timeNow().Sub(now))
-		backoff := min(elapsed, max(0, retryAt.Sub(now)))
-		if backoff > 0 {
-			c.metrics.observe("backoff_wait", backoff)
-		}
-		if elapsed > backoff {
-			c.metrics.observe("adaptive_wait", elapsed-backoff)
+		if c.metrics != nil {
+			elapsed := max(0, timeNow().Sub(now))
+			backoff := min(elapsed, max(0, retryAt.Sub(now)))
+			if backoff > 0 {
+				c.metrics.observe("backoff_wait", backoff)
+			}
+			if elapsed > backoff {
+				c.metrics.observe("adaptive_wait", elapsed-backoff)
+			}
 		}
 		if err != nil {
 			c.metrics.addCounter("wait_cancellations", 1)

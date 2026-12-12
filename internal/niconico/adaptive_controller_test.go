@@ -72,6 +72,57 @@ func TestAdaptiveControllerRequiresConsecutiveHealthyWindows(t *testing.T) {
 	}
 }
 
+func TestAdaptiveControllerReapproachesCongestionGradually(t *testing.T) {
+	now := adaptiveTestStart()
+	a := newAdaptiveController(0, now)
+	healthy := func(windows int) {
+		for range windows {
+			adaptiveTestHealthy(a, &now, 100*time.Millisecond)
+		}
+	}
+	healthy(14) // 8 -> 36
+	adaptiveTestHealthy(a, &now, 200*time.Millisecond)
+	adaptiveTestHealthy(a, &now, 200*time.Millisecond)
+	if a.limit != 18 {
+		t.Fatalf("sustained latency did not halve the limit: %d", a.limit)
+	}
+	healthy(8) // 18 -> 22 -> 26 -> 30 -> 32
+	if a.limit != 32 {
+		t.Fatalf("expected the last step to stop below congestion, got %d", a.limit)
+	}
+	healthy(adaptiveReentryWindows - 1)
+	if a.limit != 32 {
+		t.Fatalf("returned to congestion too soon: %d", a.limit)
+	}
+	adaptiveTestWindow(a, &now, 100*time.Millisecond, 0, 0, adaptiveLoad{})
+	healthy(adaptiveReentryWindows - 1)
+	if a.limit != 32 {
+		t.Fatalf("reused healthy observations across a demand gap: %d", a.limit)
+	}
+	healthy(1)
+	if a.limit != 36 {
+		t.Fatalf("did not retry after sustained healthy demand: %d", a.limit)
+	}
+	healthy(2)
+	if a.limit != 40 {
+		t.Fatalf("old pressure still constrained growth: %d", a.limit)
+	}
+}
+
+func TestAdaptiveControllerRecoveryNearLow429Limit(t *testing.T) {
+	now := adaptiveTestStart()
+	a := newAdaptiveController(5, now)
+	a.throttle(now, a.generation, time.Second)
+	now = a.readyAt()
+	// At low limits, require extra evidence only for the step back to 5.
+	for i, want := range []int{2, 3, 3, 4, 4, 4, 4, 5} {
+		adaptiveTestHealthy(a, &now, 100*time.Millisecond)
+		if a.limit != want {
+			t.Fatalf("window %d: limit = %d, want %d", i+1, a.limit, want)
+		}
+	}
+}
+
 func TestAdaptiveControllerHoldsForRateAndWorkerSupply(t *testing.T) {
 	for _, tc := range []struct {
 		name string

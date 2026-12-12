@@ -3,12 +3,13 @@ package niconico
 import "time"
 
 const (
-	adaptiveWindowSize       = 32
+	adaptiveWindowSize       = 24
 	adaptiveMinimumSamples   = 20
 	adaptiveDecisionHistory  = 32
 	adaptiveWindowDuration   = time.Second
 	adaptiveDecisionInterval = 25 * time.Millisecond
 	adaptiveIncrease         = 4
+	adaptiveReentryWindows   = 8
 )
 
 // adaptiveSample describes exactly one completed application attempt. Caller
@@ -156,6 +157,7 @@ func (w *adaptiveWindow) p95() time.Duration {
 // It neither starts timers/goroutines nor enables the full metrics collector.
 type adaptiveController struct {
 	limit, initial, maximum int
+	pressureLimit           int
 	generation              uint64
 	// Generations through pressureCutoff were dispatched before the latest
 	// protective decrease. Healthy growth changes freshness, not this cutoff.
@@ -304,8 +306,27 @@ func (a *adaptiveController) observeHighLatency(now time.Time, p95 time.Duration
 
 // observeHealthyWindow increases concurrency once enough healthy windows and time have elapsed.
 func (a *adaptiveController) observeHealthyWindow(now time.Time) {
-	a.healthyWindows = min(a.healthyWindows+1, 2)
-	if a.healthyWindows < 2 || now.Sub(a.lastChange) < adaptiveDecisionInterval {
+	step := adaptiveIncrease
+	if a.limit < 8 {
+		step = 1
+	}
+	required := 2
+	// Approach the last congested limit without immediately crossing it
+	// again. Keep recovery from low concurrency on the normal schedule.
+	if a.pressureLimit > 0 && a.limit >= 4 {
+		if remaining := a.pressureLimit - step - a.limit; remaining > 0 {
+			step = min(step, remaining)
+		} else {
+			required = min(adaptiveReentryWindows, a.limit)
+			step = min(step, a.pressureLimit-a.limit)
+		}
+	}
+	a.healthyWindows = min(a.healthyWindows+1, required)
+	interval := adaptiveDecisionInterval
+	if a.limit >= 16 {
+		interval = 40 * time.Millisecond
+	}
+	if a.healthyWindows < required || now.Sub(a.lastChange) < interval {
 		reason := "healthy"
 		if a.recovering {
 			reason = "recovering"
@@ -319,10 +340,6 @@ func (a *adaptiveController) observeHealthyWindow(now time.Time) {
 		return
 	}
 	from := a.limit
-	step := adaptiveIncrease
-	if a.limit < 8 {
-		step = 1
-	}
 	// Integer representability is not a configured operational ceiling. Never
 	// wrap a positive admission limit into zero (which means unlimited to FIFO).
 	room := int(^uint(0)>>1) - a.limit
@@ -334,6 +351,9 @@ func (a *adaptiveController) observeHealthyWindow(now time.Time) {
 		return
 	}
 	a.limit += min(step, room)
+	if a.limit >= a.pressureLimit {
+		a.pressureLimit = 0
+	}
 	a.generation++
 	a.increases++
 	a.lastChange = now
@@ -354,6 +374,7 @@ func (a *adaptiveController) decrease(now time.Time, reason string) {
 
 // applyPressure halves the limit down to one and starts a new observation generation.
 func (a *adaptiveController) applyPressure(now time.Time) {
+	a.pressureLimit = a.limit
 	if a.limit > 1 {
 		a.limit /= 2
 		a.decreases++

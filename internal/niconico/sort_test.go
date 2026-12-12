@@ -51,9 +51,9 @@ func TestNiconicoSort(t *testing.T) {
 }
 
 func TestNiconicoSortSameWidthAndMixedIDs(t *testing.T) {
-	base := make([]string, 100)
+	base := make([]string, 4096)
 	for i := range base {
-		base[i] = fmt.Sprintf("sm%d", 40000000+(i*43)%len(base))
+		base[i] = fmt.Sprintf("sm%d", 40000000+(i*43)%3000)
 	}
 	for _, tc := range []struct {
 		name    string
@@ -63,7 +63,7 @@ func TestNiconicoSortSameWidthAndMixedIDs(t *testing.T) {
 		{name: "padded", outlier: "sm00000042"},
 		{name: "mixed prefix", outlier: "xx30000000"},
 		{name: "mixed width", outlier: "sm9999999"},
-		{name: "malformed same width", outlier: "sm5abc89xy"},
+		{name: "malformed same width", outlier: "sm40001axy"},
 		{name: "malformed zero prefix", outlier: "sm0abc89xy"},
 		{name: "invalid byte same width", outlier: "sm4\xff\x0067890"},
 		{name: "invalid byte mixed width", outlier: "sm\xff\x00"},

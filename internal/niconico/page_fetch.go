@@ -18,8 +18,16 @@ const maxPageBodyBytes = 8 << 20
 // Only retain buffers sized for ordinary pages after decoding.
 const maxPooledPageBodyBytes = 128 << 10
 
+// Leave room for bytes.Buffer.ReadFrom's last read without growing the buffer.
+const pooledPageReadLimit = maxPooledPageBodyBytes - bytes.MinRead
+
 var errPageBodyTooLarge = errors.New("response body exceeds 8 MiB limit")
-var pageBodyBuffers = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+var pageBodyBuffers = sync.Pool{New: func() any { return new(pageBodyBuffer) }}
+
+type pageBodyBuffer struct {
+	bytes.Buffer
+	limited io.LimitedReader
+}
 
 type parsedPage struct {
 	Items      []videoItem
@@ -41,25 +49,40 @@ type parsePageFunc func([]byte) (parsedPage, error)
 
 // readPageBody reads at most one byte past the limit, reusing scratch space for typical pages.
 // The returned byte count includes bytes received before a read error.
-func readPageBody(r io.Reader, buffer *bytes.Buffer) ([]byte, int, error) {
-	// ReadFrom may grow its buffer to make room for an EOF read. Leave room
-	// for that read so the reusable buffer stays within its capacity limit.
-	const reusableLimit = maxPooledPageBodyBytes - bytes.MinRead
-	_, err := buffer.ReadFrom(io.LimitReader(r, reusableLimit))
-	body := buffer.Bytes()
-	if err == nil && len(body) == reusableLimit {
-		return readLargePageBody(r, body)
+func readPageBody(r io.Reader, buffer *pageBodyBuffer) ([]byte, int, error) {
+	body, err := buffer.read(r)
+	if err != nil || len(body) < pooledPageReadLimit {
+		return body, len(body), err
 	}
-	return body, len(body), err
+	extra := pageBodyBuffers.Get().(*pageBodyBuffer)
+	defer putPageBodyBuffer(extra)
+	tail, err := extra.read(r)
+	total := len(body) + len(tail)
+	if err != nil {
+		return nil, total, err
+	}
+	if len(tail) == 0 {
+		return body, total, nil
+	}
+	if len(tail) < pooledPageReadLimit {
+		return bytes.Join([][]byte{body, tail}, nil), total, nil
+	}
+	return readLargePageBody(r, body, tail, total)
 }
 
-// readLargePageBody assembles the prefix and subsequent chunks only after a successful final read.
-func readLargePageBody(r io.Reader, prefix []byte) ([]byte, int, error) {
-	// Keep chunks separate until EOF so rejected bodies need no contiguous copy.
+func (b *pageBodyBuffer) read(r io.Reader) ([]byte, error) {
+	b.limited = io.LimitedReader{R: r, N: pooledPageReadLimit}
+	_, err := b.ReadFrom(&b.limited)
+	b.limited.R = nil
+	return b.Bytes(), err
+}
+
+// readLargePageBody assembles chunks only after EOF, avoiding a contiguous copy
+// of an oversized body.
+func readLargePageBody(r io.Reader, prefix, tail []byte, total int) ([]byte, int, error) {
 	const maxChunkSize = 512 << 10
-	chunks := make([][]byte, 1, 8)
-	chunks[0] = prefix
-	total := len(prefix)
+	chunks := make([][]byte, 2, 8)
+	chunks[0], chunks[1] = prefix, tail
 	chunk := make([]byte, 0, 16<<10)
 	chunkSize := 64 << 10
 	for {
@@ -75,9 +98,6 @@ func readLargePageBody(r io.Reader, prefix []byte) ([]byte, int, error) {
 			return nil, total, errPageBodyTooLarge
 		}
 		if err == io.EOF {
-			if total == len(prefix) {
-				return prefix, total, nil
-			}
 			return bytes.Join(append(chunks, chunk), nil), total, nil
 		}
 		if err != nil {
@@ -87,7 +107,7 @@ func readLargePageBody(r io.Reader, prefix []byte) ([]byte, int, error) {
 }
 
 // putPageBodyBuffer resets reusable scratch space after the caller releases its contents.
-func putPageBodyBuffer(buffer *bytes.Buffer) {
+func putPageBodyBuffer(buffer *pageBodyBuffer) {
 	if buffer.Cap() <= maxPooledPageBodyBytes {
 		buffer.Reset()
 		pageBodyBuffers.Put(buffer)
@@ -97,7 +117,7 @@ func putPageBodyBuffer(buffer *bytes.Buffer) {
 func fetchPage(
 	ctx context.Context,
 	url string,
-	httpClientTimeout time.Duration,
+	client *http.Client,
 	retries int,
 	limiter *RateLimiter,
 	logger *slog.Logger,
@@ -117,7 +137,7 @@ func fetchPage(
 		}
 	}()
 	var page parsedPage
-	res, err := retriesRequest(ctx, url, httpClientTimeout, retries, limiter, control, func(res *http.Response, lastAttempt bool) (bool, error) {
+	res, err := retriesRequest(ctx, url, client, retries, limiter, control, func(res *http.Response, lastAttempt bool) (bool, error) {
 		parsed, message, err := readPageResponse(res, parsePage, metrics)
 		if err == nil {
 			page = parsed
@@ -147,7 +167,7 @@ func readPageResponse(res *http.Response, parsePage parsePageFunc, metrics *HTTP
 	if metrics != nil {
 		started = time.Now()
 	}
-	buffer := pageBodyBuffers.Get().(*bytes.Buffer)
+	buffer := pageBodyBuffers.Get().(*pageBodyBuffer)
 	body, bodyBytes, err := readPageBody(res.Body, buffer)
 	if metrics != nil {
 		metrics.observe("body_read", time.Since(started))

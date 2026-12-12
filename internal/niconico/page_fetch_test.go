@@ -33,7 +33,7 @@ func BenchmarkReadPageBody(b *testing.B) {
 		b.Run(tc.name, func(b *testing.B) {
 			data := make([]byte, tc.size)
 			var reader bytes.Reader
-			var scratch bytes.Buffer
+			var scratch pageBodyBuffer
 			b.SetBytes(int64(tc.size))
 			b.ReportAllocs()
 			for b.Loop() {
@@ -57,9 +57,10 @@ func BenchmarkReadPageBody(b *testing.B) {
 
 func TestReadPageBodyBufferBoundary(t *testing.T) {
 	boundary := maxPooledPageBodyBytes - bytes.MinRead
-	for _, size := range []int{boundary - 1, boundary, boundary + 1} {
-		want := strings.Repeat("a", size-1) + "b"
-		var buffer bytes.Buffer
+	for _, size := range []int{boundary - 1, boundary, boundary + 1, 2*boundary - 1, 2 * boundary, 2*boundary + 1} {
+		const pattern = "abcdefghijklmnopqrstuvwxyz"
+		want := strings.Repeat(pattern, 1+size/len(pattern))[:size]
+		var buffer pageBodyBuffer
 		body, n, err := readPageBody(iotest.DataErrReader(strings.NewReader(want)), &buffer)
 		if err != nil || n != size || string(body) != want {
 			t.Fatalf("read %d bytes with error %v, want %d matching bytes", n, err, size)
@@ -83,7 +84,7 @@ func TestFetchPageCountsPartialLargeBody(t *testing.T) {
 		t.Fatal("partial body decoded")
 		return parsedPage{}, nil
 	}
-	_, err := fetchPage(context.Background(), "http://fixture.invalid", time.Second, 1, nil, slog.New(slog.DiscardHandler), parse, control)
+	_, err := fetchPage(context.Background(), "http://fixture.invalid", newAPIClient(time.Second), 1, nil, slog.New(slog.DiscardHandler), parse, control)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("read error = %v, want context cancellation", err)
 	}
@@ -159,7 +160,7 @@ func TestFetchPageRetriesIncompleteResponse(t *testing.T) {
 			}
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewTextHandler(&logs, nil))
-			page, err := fetchPage(t.Context(), server.URL+path, time.Second, tc.retries, nil, logger, parseUserVideoPage, control)
+			page, err := fetchPage(t.Context(), server.URL+path, newAPIClient(time.Second), tc.retries, nil, logger, parseUserVideoPage, control)
 			if tc.wantLog == "" {
 				if err != nil || page.Status != http.StatusOK || logs.Len() != 0 {
 					t.Fatalf("page=%+v error=%v logs=%s", page, err, &logs)
@@ -218,7 +219,7 @@ func TestFetchPageBodyLimitHTTP(t *testing.T) {
 					parsed := false
 					parse := func(b []byte) (parsedPage, error) { parsed = true; return endpoint.parse(b) }
 					control := NewHTTPControl(1, true)
-					_, err := fetchPage(context.Background(), server.URL, 10*time.Second, 3, nil, slog.New(slog.DiscardHandler), parse, control)
+					_, err := fetchPage(context.Background(), server.URL, newAPIClient(10*time.Second), 3, nil, slog.New(slog.DiscardHandler), parse, control)
 					oversized := size > maxPageBodyBytes
 					if oversized && !errors.Is(err, errPageBodyTooLarge) || !oversized && err != nil {
 						t.Fatalf("size=%d error=%v", size, err)
@@ -266,7 +267,7 @@ func TestFetchPageStopsReadingHugeBody(t *testing.T) {
 			if measured {
 				control = NewHTTPControl(1, true)
 			}
-			_, err := fetchPage(context.Background(), "http://fixture.invalid", time.Second, 3, nil, slog.New(slog.DiscardHandler), func([]byte) (parsedPage, error) { t.Fatal("oversized body decoded"); return parsedPage{}, nil }, control)
+			_, err := fetchPage(context.Background(), "http://fixture.invalid", newAPIClient(time.Second), 3, nil, slog.New(slog.DiscardHandler), func([]byte) (parsedPage, error) { t.Fatal("oversized body decoded"); return parsedPage{}, nil }, control)
 			if !errors.Is(err, errPageBodyTooLarge) || err.Error() != "response body exceeds 8 MiB limit" || body.read != maxPageBodyBytes+1 || body.closes != 1 {
 				t.Fatalf("err=%v read=%d closes=%d", err, body.read, body.closes)
 			}
@@ -297,7 +298,7 @@ func TestFetchPageFullFixturePage(t *testing.T) {
 	t.Logf("100-item synthetic fixture page: %d bytes; limit: %d bytes", len(raw), maxPageBodyBytes)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(raw) }))
 	defer server.Close()
-	page, err := fetchPage(context.Background(), server.URL, time.Second, 1, nil, slog.New(slog.DiscardHandler), parseUserVideoPage, nil)
+	page, err := fetchPage(context.Background(), server.URL, newAPIClient(time.Second), 1, nil, slog.New(slog.DiscardHandler), parseUserVideoPage, nil)
 	if err != nil || len(page.Items) != 100 {
 		t.Fatalf("items=%d error=%v", len(page.Items), err)
 	}

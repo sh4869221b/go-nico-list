@@ -2,11 +2,11 @@ package cmd
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"os"
-	"strings"
 	"sync"
 
 	"github.com/schollz/progressbar/v3"
@@ -251,11 +251,11 @@ func streamLines(ctx context.Context, reader io.Reader, out chan<- string, owned
 	scanner.Buffer(make([]byte, 1024), 1024*1024)
 	count := 0
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
 			continue
 		}
-		if !sendInput(ctx, out, line) {
+		if !sendInput(ctx, out, string(line)) {
 			return count, nil
 		}
 		count++

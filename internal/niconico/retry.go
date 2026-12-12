@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,6 +22,24 @@ var (
 	sleepFn = sleepWithContext
 )
 
+var defaultTransport, _ = http.DefaultTransport.(*http.Transport)
+
+// Concurrent pages share one API host. Reuse idle connections up to the
+// existing global pool limit without modifying the process-wide transport.
+var apiTransport = sync.OnceValue(func() *http.Transport {
+	transport := defaultTransport.Clone()
+	transport.MaxIdleConnsPerHost = transport.MaxIdleConns
+	return transport
+})
+
+func newAPIClient(timeout time.Duration) *http.Client {
+	client := &http.Client{Timeout: timeout}
+	if defaultTransport != nil && http.DefaultTransport == defaultTransport {
+		client.Transport = apiTransport()
+	}
+	return client
+}
+
 // nextRetryDelay calculates the next backoff delay, honoring Retry-After when larger.
 func nextRetryDelay(retryAfter time.Duration, attempt int) time.Duration {
 	wait := retryBaseDelay
@@ -32,14 +51,13 @@ func nextRetryDelay(retryAfter time.Duration, attempt int) time.Duration {
 
 // retriesRequest issues a GET request with retries and rate limiting. If provided,
 // readOK owns each HTTP 200 body and can request another attempt.
-func retriesRequest(ctx context.Context, url string, httpClientTimeout time.Duration, retries int, limiter *RateLimiter, control *HTTPControl, readOK func(res *http.Response, lastAttempt bool) (retry bool, err error)) (*http.Response, error) {
+func retriesRequest(ctx context.Context, url string, client *http.Client, retries int, limiter *RateLimiter, control *HTTPControl, readOK func(res *http.Response, lastAttempt bool) (retry bool, err error)) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("X-Frontend-Id", "6")
 	req.Header.Set("Accept", "*/*")
-	client := &http.Client{Timeout: httpClientTimeout}
 	adaptive := control != nil && control.adaptive != nil
 
 	var lastErr error

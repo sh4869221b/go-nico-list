@@ -44,9 +44,10 @@ func collectVideoList(
 		logger = slog.Default()
 	}
 
+	client := newAPIClient(httpClientTimeout)
 	exclusiveBefore := beforeDate.AddDate(0, 0, 1)
 	fetch := func(page int, ids []string) pageResult {
-		parsed, err := fetchPage(ctx, pageURLPrefix+strconv.Itoa(page), httpClientTimeout, retries, limiter, logger, parsePage, control)
+		parsed, err := fetchPage(ctx, pageURLPrefix+strconv.Itoa(page), client, retries, limiter, logger, parsePage, control)
 		result := pageResult{
 			page:       page,
 			err:        err,
@@ -163,8 +164,10 @@ func collectPagesParallel(
 			}
 			continue
 		}
-		idsByPage[result.page] = result.ids
-		collected += len(result.ids)
+		if len(result.ids) != 0 {
+			idsByPage[result.page] = result.ids
+			collected += len(result.ids)
+		}
 	}
 	if terminal.err == nil && ctx.Err() != nil {
 		return nil, ctx.Err()

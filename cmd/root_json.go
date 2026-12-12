@@ -53,24 +53,32 @@ func buildJSONOutput(
 
 // sortTargetResults sorts target results by type and numeric id in ascending order.
 func sortTargetResults(results []targetResult) {
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].Type != results[j].Type {
-			return results[i].Type < results[j].Type
-		}
-		// Parsed target IDs are decimal strings of at most twelve digits.
-		left := strings.TrimLeft(results[i].ID, "0")
-		right := strings.TrimLeft(results[j].ID, "0")
-		if len(left) != len(right) {
-			return len(left) < len(right)
-		}
-		if left != right {
-			return left < right
-		}
-		if results[i].ID != results[j].ID {
-			return results[i].ID < results[j].ID
-		}
-		return results[i].Error < results[j].Error
-	})
+	if len(results) > 1 {
+		sort.Sort(byTarget(results))
+	}
+}
+
+type byTarget []targetResult
+
+func (r byTarget) Len() int      { return len(r) }
+func (r byTarget) Swap(i, j int) { r[i], r[j] = r[j], r[i] }
+func (r byTarget) Less(i, j int) bool {
+	a, b := &r[i], &r[j]
+	if a.Type != b.Type {
+		return a.Type < b.Type
+	}
+	// Parsed target IDs are decimal strings of at most twelve digits.
+	left, right := strings.TrimLeft(a.ID, "0"), strings.TrimLeft(b.ID, "0")
+	if len(left) != len(right) {
+		return len(left) < len(right)
+	}
+	if order := strings.Compare(left, right); order != 0 {
+		return order < 0
+	}
+	if a.ID != b.ID {
+		return a.ID < b.ID
+	}
+	return a.Error < b.Error
 }
 
 // flattenTargetItems collects IDs into independent storage for sorting and deduplication.

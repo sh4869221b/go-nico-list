@@ -7,14 +7,14 @@ import (
 
 func writeUnorderedOutput(out io.Writer, outputCh <-chan []string, cfg *RootConfig, cancel context.CancelFunc) outputWriteResult {
 	var seen map[string]struct{}
-	if cfg.DedupeOutput {
-		seen = make(map[string]struct{})
-	}
 	outputCount := 0
 	var writer lineOutputWriter
 	for items := range outputCh {
-		if seen != nil {
+		if cfg.DedupeOutput {
 			// Each completed fetch transfers ownership of its items to this writer.
+			if seen == nil {
+				seen = make(map[string]struct{}, len(items))
+			}
 			items = dedupeItems(items, seen)
 		}
 		if len(items) > 0 {

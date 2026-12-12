@@ -29,9 +29,10 @@
 
 ## Checklist
 
-- [ ] `gofmt -w .`
+- [ ] Formatted changed Go files with `gofmt -w`
 - [ ] `go vet ./...`
 - [ ] `golangci-lint run ./...`
 - [ ] `go test ./...`
+- [ ] `go test -race ./...`
 - [ ] Updated `README.md` and `docs/README.ja.md` for user-facing changes
 - [ ] Checked release-generated third-party notices if dependencies changed

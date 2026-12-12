@@ -1,37 +1,37 @@
 # Contributing
 
-Thanks for taking the time to contribute!
-
-## Prerequisites
-
-- Go (see `go.mod` for the required version)
-
 ## Setup
+
+Use the Go version in [go.mod](go.mod). The help command runs without contacting niconico.
 
 ```bash
 go mod download
-```
-
-## Quick check
-
-```bash
-go run ./... --help
+go run . --help
 ```
 
 ## Local development
 
-Run these before opening a PR:
+Format changed Go files with `gofmt -w`. Run these checks before opening a PR.
 
 ```bash
-gofmt -w $(git ls-files '*.go')
 go vet ./...
 golangci-lint run ./...
 go test ./...
+go test -race ./...
 ```
 
-## Optional test layers
+Check for generated changes on a clean implementation commit, in the same order as [CI](.github/workflows/ci.yml).
 
-Use these opt-in commands when working on higher-level test coverage:
+```bash
+go mod tidy
+go generate ./...
+git diff --exit-code
+```
+
+## Focused tests and benchmarks
+
+Command tests use local HTTP servers and check stdout, stderr and returned errors.
+The API contract test decodes a fixture from [testdata](internal/niconico/testdata/).
 
 ```bash
 # Contract fixture decode checks
@@ -41,23 +41,24 @@ go test ./internal/niconico -run TestNicoDataContract -count=1
 go test ./cmd -run=^$ -fuzz=FuzzParseInputTargetNoPanic -fuzztime=10s
 go test ./internal/niconico -run=^$ -fuzz=FuzzNiconicoSortNoPanic -fuzztime=10s
 
-# E2E against real API (requires env var)
-GO_NICO_LIST_E2E_USER_ID=<user-id> go test -tags=e2e ./internal/niconico -run TestGetVideoListE2E -count=1
-
-# Bench baseline
+# Local benchmarks
 go test ./internal/niconico -run=^$ -bench=BenchmarkNiconicoSort -benchmem -count=1
+go test ./cmd -run '^$' -bench '^BenchmarkHTTPCommand$' -benchmem -benchtime=10x -count=5
+```
+
+See [HTTP metrics](docs/HTTP_METRICS.md) and [adaptive concurrency](docs/ADAPTIVE_HTTP.md)
+for the synthetic workloads, reproduction commands and limitations of historical results.
+
+The opt-in E2E test contacts the live API. For an authorized run, replace `12345` with a user ID that has matching videos.
+
+```bash
+GO_NICO_LIST_E2E_USER_ID=12345 go test -tags=e2e ./internal/niconico -run TestGetVideoListE2E -count=1
 ```
 
 ## Third-party notices
 
-If your change updates dependencies (changes `go.mod` / `go.sum`), run:
-
-```bash
-go mod tidy
-```
-
 `THIRD_PARTY_NOTICES.md` is generated during release packaging and is not committed.
-To inspect the release notice output locally, run:
+To inspect the release notices locally after dependency changes, run the following command.
 
 ```bash
 bash scripts/gen-third-party-notices.sh
@@ -69,9 +70,10 @@ Requires bash and network access.
 
 ## Project structure
 
-- `main.go`: bootstrap (version, cancelable context)
-- `cmd/`: CLI (flags, IO, validation, concurrency, exit codes)
-- `internal/niconico/`: domain logic (fetch, retry, sorting, types)
+- [main.go](main.go) resolves the version, handles signals and starts the CLI. The executable also owns the Linux FIFO subprocess.
+- [cmd/](cmd/) handles flags, validation, input, target scheduling, output and exit behavior.
+- [internal/niconico/](internal/niconico/) handles API requests, pagination, filtering, sorting, retries and HTTP concurrency.
+- [internal/logfile/](internal/logfile/) opens log files and manages waits for named pipes.
 
 The code is the source of truth for current behavior. Use tests to check expected
 outcomes. Record rationale and constraints that the code cannot express in the
@@ -93,8 +95,7 @@ Keep `WORKLOG.md` local-only (git-ignored); do not commit it.
 - Releases are performed by the maintainer.
 - CI runs on pull requests to `master` and pushes to `master`.
 - `master` is protected by a repository ruleset: changes must go through PRs, require conversation resolution, and pass the required `go-ci` status check.
-- CI checks generated-file drift (`go mod tidy`, `go generate ./...`, `git diff --exit-code`).
-- CI runs gofmt, go vet, golangci-lint, go test, and go test -race.
+- CI runs the [local checks](#local-development) and verifies the Windows dependency notice and license.
 - Workflow actions are pinned by commit SHA. When upgrading action versions, update the pinned SHAs intentionally.
 - After addressing review feedback, request a Codex re-review in chat.
 - When using `gh pr create`, always use `--body-file` with `.github/PULL_REQUEST_TEMPLATE.md` to avoid literal `\n` in the description.
@@ -117,7 +118,7 @@ Keep `WORKLOG.md` local-only (git-ignored); do not commit it.
 
 ## Review criteria
 
-- CI must be green (generated files, gofmt, go vet, golangci-lint, go test, go test -race).
+- CI must be green.
 - If behavior changes, add or update tests; otherwise explain why in the PR.
 - If user-facing behavior changes, update `README.md` and `docs/README.ja.md` together.
 - If dependencies change, run `go mod tidy`.

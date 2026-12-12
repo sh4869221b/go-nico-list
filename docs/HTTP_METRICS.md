@@ -1,12 +1,12 @@
 # HTTP metrics and fixed concurrency
 
-This milestone implements the measurement and fixed-cap foundation for #300. It does not implement the adaptive controller in #301 or complete the entire #313 roadmap.
+Use `--http-metrics` to measure a command and `--concurrency-http` to set a fixed HTTP limit. Both work independently. For automatic adjustment and the extra `http.adaptive` fields, see [adaptive concurrency](ADAPTIVE_HTTP.md).
 
 ## Reading an event
 
 Enable `--http-metrics`; the existing JSON logger emits `msg: "http_metrics"` with one `http` object. `http.admission` describes reservations and `http.metrics` contains observations. The event is emitted after initialized execution finishes, including partial failures. Validation or logger initialization errors occur before collection starts and produce no metrics event. Logging retains the existing logger's write-error behavior.
 
-- `admission.hard_max` is the configured cap; zero means no extra cap. `limit` is the current cap (fixed in this milestone).
+- `admission.hard_max` is the configured cap. Zero means no fixed ceiling. `limit` is the current HTTP limit, which can change when `-A` is used without an explicit `-H`.
 - `reserved` includes rate-waiting work that already owns a slot. `pending` counts requests waiting to acquire a slot. Peak values cover the command lifetime. At normal completion both current values are zero.
 - `metrics.in_flight` contains current, peak and time-weighted average actual HTTP work. It starts at an application `Do` invocation and ends only after the body closes or transport-error cleanup. The average includes initial scheduling and final output time, including zero-activity intervals.
 - `elapsed_seconds` begins when the command creates its control object and ends at the diagnostic snapshot. It includes scheduling and final output; it excludes process startup, flag/date validation, logger initialization and diagnostic serialization. It is not a steady-state-only duration.
@@ -25,20 +25,21 @@ All units are seconds. Each duration has `total_count`, cumulative `total_second
 - `service`: Do entry through body-close/transport cleanup; excludes admission, rate/backoff waits and decode.
 - `semaphore_wait`: admission call duration, including lock/queue acquisition, not only blocked time.
 - `backoff_wait`: observed retry wait, interrupted if canceled.
-- `rate_wait`: incremental pacing wait. With no cap, the original combined rate/backoff reservation is preserved: the first observed interval up to the requested backoff is attributed to backoff, and only the remainder to rate waiting. With a cap, retry sleep precedes admission and rate waiting observes the remaining pacing constraint. Relative ordering of concurrent rate reservations is not guaranteed.
+- `rate_wait` measures request pacing. In fixed mode without an HTTP cap, retry and rate waits share a reservation. Only the time beyond the requested backoff counts toward rate waiting. With a cap or in adaptive mode, retries wait before admission and rate pacing follows admission.
+- `adaptive_wait` measures additional time spent waiting for a shared cooldown or paced recovery beyond the request's own retry delay.
 - `connection_acquire`, `dns`, `connect`, `tls`: observed trace event intervals. A fresh trace is attached to each application attempt. Missing events produce no samples; reused connections usually have no DNS/connect/TLS sample.
-- `ttfb`: application-attempt start through its first first-byte event. Redirects do not restart this particular interval.
-- `body_read`: io.ReadAll call, including waiting for body bytes. `body_close`: body Close call. `decode`: page parser execution.
+- `ttfb` measures the time from the start of an attempt to the first response byte. Redirects do not restart this interval.
+- `body_read` includes waiting for response bytes and buffering the body. `body_close` measures the body Close call. `decode` measures page parsing.
 
 Service, body and trace intervals overlap. Never sum these distributions to reconstruct wall time. Network time can include local client/transport scheduling and callback overhead; these are application observations, not packet-level measurements.
 
 ## Safety and compatibility
 
-Both new flags default off. Fixed cap alone avoids trace/metric allocation. One command shares admission across all target and page workers, user/mylist, line/JSON/unordered and retries. Slots last through body close and are released before retry waiting. Pending admission is FIFO and cancellation-aware. Internal drain-on-shrink is tested but no automatic adjustment runs.
+Metrics and the HTTP cap default to off. A fixed cap alone avoids trace and metric allocation. All targets, pages and retries share the same HTTP limit across output modes. Slots last through body close and are released before retry waiting. Pending admission is FIFO and cancellation-aware.
 
 Normal output/schema, filtering, natural empty/404 termination, partial results, summary, progress and error precedence remain unchanged. Metrics contain fixed aggregate labels only, without request URLs, target IDs, credentials or response contents. Existing unrelated operational logs keep their existing contents.
 
-A low peak with no queue is evidence of low utilization, not proof of its cause. Small workloads, unknown counts, target/page worker supply, rate constraints and final output can all explain it. This milestone deliberately does not claim to diagnose queue starvation or pick an optimal concurrency.
+A low peak with no queue can have several causes, including small workloads, unknown counts, target or page worker limits, rate constraints and final output.
 
 ## Reproducible evaluation
 
@@ -75,7 +76,7 @@ The 300ms pass showed substantial scheduling noise, including apparent negative 
 
 Enabled metrics are measurably expensive for very short commands: the short uncapped sample adds about 42 microseconds and 7.9KB. Short cap-only/on comparisons varied from +19% to +69%; no negligible-overhead claim is made for these cases. Lazy bounded buffers reduced the initial roughly 110KB short-command allocation increment to about 7.5–7.9KB in the stronger pass. The large repeated uncapped comparison is +3.6%; controlled delayed HTTP is +0.2%, both within the initial threshold. These are workload-specific observations with overlapping ranges, not guarantees.
 
-No fixed cap is recommended from these loopback timings. Worker supply, service capacity, delays and scheduling differ from the real service. No live API requests were made, and adaptive tuning remains unimplemented.
+No fixed cap is recommended from these loopback timings. Worker supply, service capacity, delays and scheduling differ from the real service. These measurements predate adaptive tuning and used no live API requests.
 
 #### Reproduction
 

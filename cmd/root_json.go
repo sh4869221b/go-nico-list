@@ -1,11 +1,11 @@
 package cmd
 
 import (
+	"encoding/json/v2"
+	"io"
 	"sort"
 	"strings"
 )
-
-const nicoWatchURLPrefix = "https://www.nicovideo.jp/watch/"
 
 // jsonInputs summarizes input counts for JSON output.
 type jsonInputs struct {
@@ -33,22 +33,32 @@ type jsonOutputPayload struct {
 	Items       []string       `json:"items"`
 }
 
-// buildJSONOutput assembles the JSON payload from run results.
-func buildJSONOutput(
-	inputs jsonInputs,
-	invalidInputsList []string,
-	targetResults []targetResult,
-	errorsList []string,
-	outputIDs []string,
-) jsonOutputPayload {
-	return jsonOutputPayload{
+// writeJSON writes the report and counts its items once the full object reaches stdout.
+func (b *bufferedOutput) writeJSON(out io.Writer, inputs jsonInputs, items []string) outputWriteResult {
+	sortTargetResults(b.targets)
+	payload := jsonOutputPayload{
 		Inputs:      inputs,
-		Invalid:     invalidInputsList,
-		Targets:     targetResults,
-		Errors:      errorsList,
-		OutputCount: len(outputIDs),
-		Items:       outputIDs,
+		Invalid:     b.invalidInputs,
+		Targets:     b.targets,
+		Errors:      b.errors,
+		OutputCount: len(items),
+		Items:       items,
 	}
+	// Encode before writing so invalid strings cannot leave a partial JSON object.
+	encoded, err := json.Marshal(&payload)
+	if err != nil {
+		return outputWriteResult{err: err}
+	}
+	n, err := out.Write(append(encoded, '\n'))
+	if n < len(encoded)+1 && err == nil {
+		err = io.ErrShortWrite
+	}
+	written, err := flushOutput(out, int64(n), err)
+	result := outputWriteResult{err: err}
+	if written >= int64(len(encoded)) {
+		result.count = len(items)
+	}
+	return result
 }
 
 // sortTargetResults sorts target results by type and numeric id in ascending order.

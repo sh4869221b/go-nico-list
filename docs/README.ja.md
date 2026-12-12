@@ -1,78 +1,97 @@
 # go-nico-list
 
-niconico のユーザーページとマイリストから動画IDを取得するコマンドラインツールです。
+[English](../README.md) · [オプション一覧](#オプション一覧) · [開発ガイド](../CONTRIBUTING.md)
 
-## Overview
-`nicovideo.jp/user/<id>` または `nicovideo.jp/mylist/<id>` のページを1つ以上指定し、コメント数と日付範囲で絞り込み、結果をソートして stdout に出力します。
+ニコニコ動画のユーザーページやマイリストから動画 ID を取得するコマンドラインツールです。コメント数や投稿日で絞り込み、ID、視聴 URL、JSON のいずれかで出力できます。
 
-## Install
+## インストール
 
-### Go install
-```bash
+[GitHub Releases](https://github.com/sh4869221b/go-nico-list/releases) からバイナリをダウンロードするか、Go 1.27 以降でインストールします。
+
+```sh
 go install github.com/sh4869221b/go-nico-list@latest
 ```
 
-### Prebuilt binaries
-事前ビルド済みバイナリは GitHub Releases ページで提供しています。
+## 使い方
 
-## Usage
+`go-nico-list [オプション] [取得対象 ...]` の形式で、ユーザーやマイリストの URL を 1 件以上指定します。ファイルや標準入力からも読み込めます。
 
-```bash
-go-nico-list [nicovideo.jp/user/<id>|nicovideo.jp/mylist/<id>...] [flags]
-```
-
-Examples:
-
-```bash
+```sh
 go-nico-list nicovideo.jp/user/12345
 go-nico-list https://www.nicovideo.jp/user/12345/video --url
-go-nico-list nicovideo.jp/user/1 nicovideo.jp/mylist/12484677 --concurrency-targets 10
-go-nico-list --input-file users.txt
-cat users.txt | go-nico-list --stdin
+go-nico-list nicovideo.jp/user/1 nicovideo.jp/mylist/12484677 --dedupe
+go-nico-list --input-file users.txt --comment 50 --dateafter 20240101
+go-nico-list --stdin --json < users.txt
 ```
 
-## Output
-- 1行に1つの動画IDを出力します（例: `sm123`）。
-- `--url` 指定時は各行に `https://www.nicovideo.jp/watch/` を付与します。
-- `--json` 指定時は stdout に単一の JSON オブジェクトを出力します（行出力は無効化）。
+### 入力と絞り込み
 
-## Exit status
-- `0`: 取得エラーなし（無効入力はスキップされ、出力が空になる場合があります）。
-- 非0: 取得が1件でも失敗した場合（取得できたIDは出力されます）。
-- 検証エラー（例: `--concurrency-targets < 1`）は非0で終了します。
-- 取得中の `context.Canceled` / `context.DeadlineExceeded` は成功として空結果扱いになります。
+- 引数、`--input-file`、`--stdin` は併用でき、この順に読み込みます。ファイルと標準入力は 1 行に 1 件ずつ記載します。空行は読み飛ばします。1 行の読み取り上限（1 MiB）を超えると入力エラーになります。
+- 入力には `nicovideo.jp/user/<id>` または `nicovideo.jp/mylist/<id>` を含めてください。スキームは省略できます。数字だけの入力や、ドメインのないパスは無効です。
+- コメント数が指定値を**超える**動画を取得します。既定値は `0` で、コメントのない動画は除外されます。
+- 投稿日は UTC で判定し、開始日と終了日の両方を含みます。`YYYYMMDD` 形式で、`--dateafter` が `--datebefore` 以前になるように指定してください。
 
-## Flags
+## 出力
 
-| Flag | Description | Default |
+結果は標準出力に、進捗・ログ・実行サマリーは標準エラー出力に書き込みます。`--logfile` でログだけをファイルに出力できます。
+
+| モード | 出力内容 |
+| --- | --- |
+| 既定 | 動画 ID（例 `sm123`）を数値順に 1 行 1 件ずつ出力 |
+| `--url` | 視聴 URL（例 `https://www.nicovideo.jp/watch/sm123`）を 1 行 1 件ずつ出力 |
+| `--no-sort` | 取得が完了した対象から順次出力。入力順、ページ順、ページ内の順序は保証しない |
+| `--json` | 入力件数、無効な入力、対象ごとの結果、エラー、`output_count`、`items` を含む単一の JSON オブジェクト |
+
+`--dedupe` はソート前に重複する ID を取り除き、最初の 1 件を残します。`--no-sort` で行出力する場合は、出力処理に最初に届いた ID を採用します。
+
+### JSON レポート
+
+- `--url` は JSON に影響しません。`--no-sort` を指定すると、最上位の `items` は入力した対象の順に並びます。`targets` は常に種別（`mylist`、`user`）、ID の数値の順に昇順で並びます。`--dedupe` を指定しても、対象ごとの `items` はそのまま残ります。
+- JSON 処理には Go の `encoding/json/v2` の標準設定を使います。API のフィールド名は大文字と小文字を区別し、未知のフィールドは無視します。重複キー、不正な UTF-8、不正な日時は読み込みエラーになります。
+- 出力では空配列と末尾の改行を維持し、HTML 用の追加エスケープは行いません。出力文字列に不正な UTF-8 がある場合は、JSON を書き込む前にエラーを返します。
+
+### ログと進捗
+
+既定では標準エラー出力が端末の場合に進捗を表示します。`--no-progress` は `--progress` より優先されます。書き込みが途中で失敗しても、サマリーの `output_count` には、書き込みが完了した ID の行数か、完全に書き込めた JSON オブジェクト内の ID 件数が入ります。
+
+ログには、入力ファイルや標準入力にリダイレクトしたファイルと異なるファイルを指定してください。Linux と macOS では、名前付きパイプの接続待ちを割り込みで終了できます。ログの接続待ちを中断した場合は、全件数がゼロのサマリーと、`--json` 指定時には空のレポートを出力します。
+
+## 終了ステータス
+
+- 正常終了は `0` です。無効な入力はログに残して読み飛ばします。`--strict` を指定すると、無効な入力が 1 件でもあれば、有効な結果を出力した後に非ゼロで終了します。
+- 取得エラーがあると、取得済みの結果を出力し、エラーをログに残して非ゼロで終了します。`--best-effort` は取得エラーによる終了ステータスへの影響だけを抑えます。
+- 入力がない場合、オプションが不正な場合、入出力に失敗した場合は非ゼロで終了します。
+- 取得中に `context.Canceled` または `context.DeadlineExceeded` が返った場合、その対象は空の結果で成功したものとして扱います。
+
+## オプション一覧
+
+| オプション | 説明 | 既定値 |
 | --- | --- | --- |
-| `-c, --comment` | lower comment limit number | `0` |
-| `-a, --dateafter` | date `YYYYMMDD` after | `10000101` |
-| `-b, --datebefore` | date `YYYYMMDD` before | `99991231` |
-| `-u, --url` | output id add url | `false` |
-| `-T, --concurrency-targets` | 同時に取得する入力ターゲット数 | `3` |
-| `-P, --concurrency-pages` | 各ターゲット内のページ取得並列数 | `1` |
-| `-H, --concurrency-http` | コマンド全体の HTTP 同時数の上限（0 は追加上限なし） | `0` |
-| `-A, --concurrency-adaptive` | ターゲット・各ターゲットのページ・HTTP の並列数を自動調整 | `false` |
-| `--http-metrics` | log aggregate HTTP performance metrics | `false` |
-| `--rate-limit` | maximum requests per second (0 disables) | `0` |
-| `--min-interval` | minimum interval between requests | `0s` |
-| `--timeout` | HTTP client timeout | `10s` |
-| `--retries` | number of retries for requests | `10` |
-| `--input-file` | read inputs from file (newline-separated) | `""` |
-| `--stdin` | read inputs from stdin (newline-separated) | `false` |
-| `--logfile` | log output file path | `""` |
-| `--progress` | force enable progress output | `false` |
-| `--no-progress` | disable progress output | `false` |
-| `--strict` | return non-zero if any input is invalid | `false` |
-| `--best-effort` | always exit 0 while logging fetch errors | `false` |
-| `--dedupe` | remove duplicate output IDs before output | `false` |
-| `--no-sort` | skip sorting output IDs for faster output | `false` |
-| `--json` | emit JSON output to stdout | `false` |
+| `--input-file` | ファイルから取得対象を読み込む | `""` |
+| `--stdin` | 標準入力から取得対象を読み込む | `false` |
+| `-c, --comment` | コメント数が指定値以下の動画を除外 | `0` |
+| `-a, --dateafter` | 投稿日の開始日（当日を含む） | `10000101` |
+| `-b, --datebefore` | 投稿日の終了日（当日を含む） | `99991231` |
+| `-u, --url` | 行出力で視聴 URL を表示 | `false` |
+| `--dedupe` | 全対象をまとめた出力から重複 ID を除外 | `false` |
+| `--no-sort` | 動画 ID の数値順ソートを省略 | `false` |
+| `--json` | JSON レポートを標準出力に書き込む | `false` |
+| `--strict` | 無効な入力があれば非ゼロで終了 | `false` |
+| `--best-effort` | 取得エラーだけなら正常終了 | `false` |
+| `-T, --concurrency-targets` | 同時に取得する対象の数（1 以上） | `3` |
+| `-P, --concurrency-pages` | 対象ごとに同時取得するページ数（1 以上） | `1` |
+| `-H, --concurrency-http` | コマンド全体の HTTP 同時リクエスト数の上限（0 で追加上限なし） | `0` |
+| `-A, --concurrency-adaptive` | 明示指定していない並列数を自動調整 | `false` |
+| `--rate-limit` | 1 秒あたりのリクエスト数の上限（0 で無効） | `0` |
+| `--min-interval` | リクエストの最小間隔（0 で無効） | `0s` |
+| `--timeout` | HTTP リクエスト 1 回のタイムアウト（正の時間） | `10s` |
+| `--retries` | 初回を含むページごとの最大試行回数（1 以上） | `10` |
+| `--logfile` | 構造化ログの出力先ファイル | `""` |
+| `--http-metrics` | HTTP の計測結果を集計してログに出力 | `false` |
+| `--progress` | 進捗を強制表示 | `false` |
+| `--no-progress` | 進捗を非表示 | `false` |
 
-並列数オプションは `--concurrency-` を共通の接頭辞とし、`targets`、`pages`、`http` で対象を指定します。`adaptive` は3種類すべての自動調整を有効にします。対応する短縮形は、大文字の `-T`、`-P`、`-H`、`-A` です。
-
-旧オプション名と `-n` は削除しました。既存のコマンドは次のように変更してください。
+### 旧オプション名からの移行
 
 | 削除した名前 | 新しい名前 |
 | --- | --- |
@@ -82,106 +101,48 @@ cat users.txt | go-nico-list --stdin
 | `--http-concurrency` | `--concurrency-http` |
 | `--adaptive-concurrency` | `--concurrency-adaptive` |
 
-Notes:
-- 入力は引数、`--input-file`、`--stdin` で指定できます（改行区切り）。
-- `--logfile` には `--input-file` や `--stdin` にリダイレクトしたファイルと異なるものを指定してください。Linux と macOS では、名前付きパイプを入力やログに指定した際の接続待ちも割り込みで終了します。
-- ログファイルの接続待ちを割り込むと、そのコマンドの待機だけが終了します。件数がすべてゼロのサマリーを出力し、`--json` では空のレポートも出力します。
-- 各入力は `nicovideo.jp/user/<id>` または `nicovideo.jp/mylist/<id>` を含む必要があります（スキームは任意）。数字のみやドメインなしのパスだけの入力は無効としてスキップされます。
-- 結果は stdout、進捗とログは stderr に出力されます。`--logfile` でログ出力先を変更できます。
-- `--concurrency-targets`、`--concurrency-pages`、`--retries` を 1 未満にするか、`--timeout` を 0 以下にすると実行時エラーになります。
-- 各ターゲットは、ユーザーが設定できるページ数・動画数の上限なしで、API の自然な終了条件まで取得されます。
-- API が `totalCount` を返す場合は、1ページ目から取得対象ページ範囲を確定し、残りのページを並列取得します。`--concurrency-adaptive` は `--concurrency-pages` を明示指定していない場合、その並列数を自動調整します。`totalCount` がない場合は、空ページまたは HTTP 404 まで逐次取得します。
-- 代替の取得上限はありません。そのため、大規模なターゲットでは実行時間、リクエスト数、出力量が増える可能性があります。グローバルなレート制限、リトライ処理、コンテキストキャンセルは引き続き適用されます。
-- 成功したAPI応答の本文はgzipの自動展開後で8 MiBまでです。超過時は `response body exceeds 8 MiB limit` という取得エラーになり、そのページのデコードや再試行は行いません。取得済みの部分結果と `--best-effort` は通常の取得エラーと同様に扱います。この制限は応答ごとのバッファ上限であり、プロセス全体のメモリ上限ではありません。
-- 200/404 以外の HTTP ステータスがリトライ後も続く場合は取得エラー扱いになります。
-- HTTP 200 でも、本文の受信が途中で終わった場合や、本文が空または不完全な JSON だった場合は、同じページを再取得します。`--retries` は初回を含むページごとの最大試行回数です。上限まで失敗すると取得エラーを報告し、取得済みの部分結果を返します。
-- HTTP 200 でも `meta.status != 200` の場合は警告ログを出しつつ処理を続行します。
-- `--concurrency-pages` は、API が `totalCount` を返す場合にのみ、各入力ターゲット内のページ取得並列数を制御します。自動調整を使わず HTTP の追加上限もない場合、最大同時リクエスト数の目安は `--concurrency-targets * --concurrency-pages` です。
-- すべてのリクエスト（リトライ含む）にレート制限が適用されます。API 負荷を抑えるには、有限かつ非負の `--rate-limit` または `--min-interval` を設定してください。HTTP 429 の `Retry-After` がある場合は、その待機時間に従います。極端に小さい正のレートと表現範囲を超える `Retry-After` は、最大待機時間（約292年）に制限され、待機中もキャンセルできます。
-- stderr が TTY でない場合は進捗表示を自動で無効化します。`--progress` で強制表示、`--no-progress` で無効化します（優先）。
-- 処理後に実行サマリを stderr に出力します（非0終了時も含む）。サマリの `output_count` は、完全に出力された ID 行数、または完全に出力された JSON オブジェクト内の ID 件数です。
-- `--strict` を指定すると、無効な入力がある場合に非0で終了します（有効な結果は出力されます）。
-- `--best-effort` を指定すると取得エラーがあっても終了コードは 0 になります（エラーはログに残ります）。
-- 通常の行出力は、`--no-sort` を指定しない限り動画IDの数値順にソートします。
-- `--dedupe` を指定すると動画IDの重複を除外してからソート/出力します。`--no-sort` 併用時は writer に先に到着した occurrence を採用します。
-- `--no-sort` は行出力向けの unordered fast mode です。入力ターゲット順、ページ順、API items 順は保証されず、取得完了した結果から出力されます。
-- `--json` は stdout に単一の JSON オブジェクトを出力します。`--url` は JSON の `items` に影響せず、サマリは引き続き stderr に出力します。
-- JSON 処理は Go 1.27 以降の `encoding/json/v2` の標準動作を使用します。API のフィールド名は大文字・小文字を区別し、重複キー、不正な UTF-8、不正な日時は読み込みエラーになります。未知のフィールドは無視します。JSON 出力は空配列と末尾改行を維持し、HTML 用の追加エスケープを行いません。出力文字列に不正な UTF-8 が含まれる場合は JSON を出力せずエラーを返します。読み込みエラーのメッセージも v2 の形式になります。
+## ページの取得とエラー処理
 
-## HTTP 性能計測
+最初に 1 ページ目を取得します。ページを並列取得する場合は、API が返す `totalCount` を基に残りのページ範囲を決めます。`-P 1` の場合や総件数が不明な場合は、空ページまたは HTTP 404 まで順番に取得します。ページ数や動画数の上限は指定できないため、大規模な対象ではリクエスト数が増えることがあります。
 
-```bash
-# 既存設定のまま計測する（HTTP の追加上限なし）。
-go-nico-list --input-file users.txt --http-metrics
+- HTTP 200 でも、本文の受信が途中で終わった場合や、JSON が空または不完全な場合は同じページを再取得します。本文の `meta.status` が 200 以外なら警告を記録して処理を続けます。
+- HTTP 200 と 404 以外の応答が試行上限まで続くと、取得エラーになります。HTTP 429 の `Retry-After` があれば、その待機時間に従います。
+- 成功した応答の本文は gzip の自動展開後で 1 件あたり 8 MiB までです。超過時は `response body exceeds 8 MiB limit` という取得エラーになり、そのページのデコードや再試行は行いません。プロセス全体のメモリ使用量はこの上限を超える場合があります。
 
-# 全ターゲット・ページ・リトライで共有する固定上限を設定する。
-go-nico-list --input-file users.txt -T 8 -P 4 \
-  -H 8 --http-metrics --logfile run.jsonl
-```
+### 並列数とレート制限
 
-`--concurrency-http 0` は追加上限なし、正数は HTTP の共有上限、負数はエラーです。本文の読み取りと close が終わるまで枠を保持し、リトライの待機前に解放します。既存のレート制限も維持します。`--concurrency-adaptive` と併用した場合も、このオプションを明示指定すると HTTP の並列数だけを固定します。ターゲット・ページの並列数は固定しません。自動調整なしでは従来の固定設定と HTTP の追加上限なしという既定動作を維持します。
+固定設定では `-T` で同時に処理する対象の数を、`-P` で対象ごとに同時取得するページ数を制限します。`-H` に正数を指定すると、全対象・全ページ・再試行を通じて HTTP の同時リクエスト数を制限できます。各リクエストは本文を閉じるまで枠を使い、再試行の待機前に解放します。負数は指定できません。
 
-`--http-metrics` は初期化済みの実行終了時に `http_metrics` の集約ログを1件出力します。出力先は stderr、または既存の `--logfile` です。試行・実送信した再試行・ステータス・エラー・接続再利用・同時数・待機・通信・本文・decode の時間を確認できます。stdout、結果 JSON、summary、終了コードは変更しません。計測ログに URL、対象ID、本文は含めません（既存のエラーログは従来どおりです）。
-
-分位点は各計測の直近最大1024件から求めます。p95 は20件以上、p99 は100件以上の場合のみ表示します。区間は重なるため合計して実行時間として扱わないでください。[計測定義・ローカルベンチマーク](HTTP_METRICS.md)も参照してください。
+`--rate-limit` と `--min-interval` は再試行も含むすべてのリクエストに適用します。どちらも 0 以上で、レートは有限の値を指定してください。極端に小さい正のレートや大きすぎる `Retry-After` の待機時間は最大約 292 年に制限され、待機中もキャンセルできます。
 
 ## 実験的な並列数の自動調整
 
-```bash
-# このオプションだけで全3種類の並列数を自動調整する。
-go-nico-list --input-file users.txt --concurrency-adaptive
-
-# ページ並列数だけ4に固定し、ターゲットと HTTP は自動調整する。
-go-nico-list --input-file users.txt --concurrency-adaptive --concurrency-pages 4
-
-# ターゲットと HTTP の並列数を固定し、ページだけ自動調整する。
-go-nico-list --input-file users.txt -A -T 3 \
-  -H 8 --http-metrics
+```sh
+# 3 種類の並列数をすべて自動調整する
+go-nico-list --input-file users.txt -A
+# ページ並列数だけ 4 に固定し、対象と HTTP は自動調整する
+go-nico-list --input-file users.txt -A -P 4
+# ページ並列数だけを自動調整し、調整理由を記録する
+go-nico-list --input-file users.txt -A -T 3 -H 8 --http-metrics
 ```
 
-`--concurrency-adaptive` は、入力ターゲット、各ターゲットの残りページ、コマンド全体の HTTP の並列数を、共有する HTTP の計測結果に基づいて調整します。他の並列数オプションは不要です。HTTP の制御値は8から開始し、十分な待機リクエストがあり正常な応答が続く場合は徐々に増やし、遅延やリトライ対象のエラーが継続する場合は減らします。自動調整対象のターゲット・ページのワーカー数は、その時点の制御値に追従します。必要なワーカーを順次起動し、並列数を減らすときは実行中の処理の完了を待ちます。
+`-A` は実行中の HTTP の計測結果を使って並列数を調整します。制御値は 8 から始まり、十分な処理待ちがあり正常な応答が続くと増加し、遅延や再試行が続くと減少します。並列数が下がっても実行中の処理は最後まで続けます。HTTP 429 を受けるとコマンド全体の新規送信を再試行期限まで止め、徐々に再開します。固定モードではリクエストごとに再試行します。
 
-`--concurrency-targets`/`-T`、`--concurrency-pages`/`-P`、`--concurrency-http`/`-H` を明示指定すると、その箇所だけを指定値に固定します。既定値と同じ値を指定した場合も固定され、`--concurrency-adaptive` との指定順序には依存しません。長い名前と短縮形を混在させた場合も含め、同じオプションを複数回指定すると最後の値を採用します。たとえば `-T 3` を併用するとターゲット並列数は3に固定し、未指定のページ・HTTP 並列数は自動調整します。`--concurrency-http 0` を明示指定すると HTTP の追加上限を無効にし、未指定のターゲット・ページは引き続き自動調整します。正数の HTTP 指定値は固定され、ワーカー調整用の制御値の上限にもなります。その場合、制御値は `min(8, 指定値)` から開始します。レート制限と最小間隔は独立して適用します。
+`-T`、`-P`、`-H` を明示すると、既定値と同じ値でも該当する並列数を固定します。`-A` との指定順は問いません。長い名前と短縮形を混在させても、同じオプションは最後の指定が有効です。`-H 0` なら HTTP の追加上限はありません。正の `-H` はワーカー数の制御値の上限も兼ね、その場合の初期値は `min(8, 上限)` です。レート制限は引き続き適用されます。
 
-1ページ目はページ範囲を調べるために先に取得します。API が `totalCount` を返さないターゲットでは、空ページまたは HTTP 404 まで逐次取得を維持し、終了位置が不明なページを先読みしません。入力・ページが少ない場合、レート制限がある場合、短い実行では並列数が増えないことがあります。最速の完了や数学的な最適値を保証する機能ではありません。隠れた上限やメモリ・ファイルディスクリプタの保護機構はありません。
+実行時間が短い場合や処理量が少ない場合は、並列数が変わらないことがあります。自動調整に隠れた上限やメモリ・ファイルディスクリプタを保護する仕組みはなく、最速の設定は保証されません。計測専用のリクエストを送ったり、実行間で状態を保存したりすることもありません。詳しくは[自動調整の仕組みと過去のベンチマーク](ADAPTIVE_HTTP.md)を参照してください。
 
-自動調整時に 429 を受けると、適用される `Retry-After` とリトライ期限に従いコマンド全体の新規送信を一時停止します。送信済みの処理は中断せず、再開時は送信間隔を設けて徐々に回復します。固定モードのリクエスト単位のリトライ動作は維持します。出力、フィルタ、部分結果、終了動作は変更しません。
+## HTTP 性能計測
 
-`--http-metrics` なしでも自動調整は動作します。調整状態や判断理由を最終 `http_metrics` ログに追加するのは、この計測フラグを指定した場合だけです。状態は実行ごとに独立し、バックグラウンドの試験リクエストや学習状態の永続化は行いません。実験的なオプトイン機能であり、ローカルの合成ベンチマークから実 API の最適値を判断することはできません。
+```sh
+go-nico-list --input-file users.txt --http-metrics
+go-nico-list --input-file users.txt -T 8 -P 4 -H 8 --http-metrics --logfile run.jsonl
+```
 
-自動調整の詳細・評価・制約は [ADAPTIVE_HTTP.md](ADAPTIVE_HTTP.md) を参照してください。
+`--http-metrics` を指定すると、初期化に成功したコマンドの終了時に `http_metrics` ログを 1 件出力します。試行回数、実際に送信した再試行の回数、ステータス別件数、エラー数、接続再利用、同時処理数の最大値、各処理の所要時間を確認できます。`-A` との併用時は調整理由も記録します。計測ログには URL、対象 ID、応答本文を含めません。通常のログ、標準出力、サマリー、終了ステータスは変わりません。
 
-## Design
-CLI 層とドメインロジックを分離し、テストと保守性を高めています。
+分位点は各計測の直近最大 1,024 件から求めます。p95 は 20 件以上、p99 は 100 件以上で表示します。計測区間は重なるため、合計しても実行時間にはなりません。[計測項目の定義とローカルベンチマーク](HTTP_METRICS.md)も参照してください。
 
-- `main.go`: バージョン解決とキャンセル可能なコンテキスト生成。
-- `cmd/`: Cobra コマンド定義、フラグ、入出力処理（stdout/stderr分離）。
-- `internal/niconico/`: 取得・リトライ・ソートなどのドメインロジックとAPIレスポンス定義。
+## 開発に参加するには
 
-### Flow
-1. CLI がフラグとユーザーID/マイリストIDを解析。
-2. `internal/niconico` を呼び出して動画IDを取得・フィルタ。
-3. 結果をソートし、stderrに進捗を出しつつstdoutへ出力。
-
-## CI
-GitHub Actions は全ブランチの push / pull request で実行され、以下をチェックします。
-- `gofmt`（format + diff チェック）
-- `go vet ./...`
-- `golangci-lint run ./...`
-- `go test -count=1 ./...`
-- `go test -race -count=1 ./...`
-
-## Contributing
-`CONTRIBUTING.md` を参照してください。
-
-## Release
-リリースはタグを作成して GitHub に push することで行います。
-
-1. `vX.Y.Z` の形式でタグを作成します。
-2. タグを GitHub に push します。
-3. GitHub Actions がリリースワークフローを実行します（`go mod tidy`/`go generate ./...` の検証、gofmt/go vet/golangci-lint/go test/go test -race）。
-4. GoReleaser が `THIRD_PARTY_NOTICES.md` を生成し、GitHub Release を作成して成果物をアップロードします。
-5. リリースワークフロー成功後、マイルストーンを閉じます。
-
-注記:
-- バージョン付きマイルストーンが完了したら同じバージョン番号でリリースします。
+プロジェクト構成、開発時のチェック、テストコマンド、リリース手順は [CONTRIBUTING.md](../CONTRIBUTING.md) にまとめています。

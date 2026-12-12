@@ -10,7 +10,6 @@ import (
 
 	"github.com/schollz/progressbar/v3"
 	"github.com/sh4869221b/go-nico-list/internal/logfile"
-	"github.com/spf13/cobra"
 )
 
 const (
@@ -92,64 +91,23 @@ func DefaultDeps() RootDeps {
 	}
 }
 
+// defaultOpenLogFile opens a log for callers using DefaultDeps directly.
 func defaultOpenLogFile(path string) (io.WriteCloser, error) {
 	return logfile.OpenFile(path)
 }
 
+// defaultOpenInputFile opens an input without a command context.
 func defaultOpenInputFile(path string) (io.ReadCloser, error) {
 	return openOSInputFile(context.Background(), path, func() {})
 }
 
-// Recognize the named defaults while preserving the legacy callback signatures
-// and any overrides supplied by callers of DefaultDeps.
+// usesOSOpener recognizes defaults so the command can use context-aware I/O
+// without replacing callbacks supplied by callers of DefaultDeps.
 func usesOSOpener[T any](opener, defaultOpener func(string) (T, error)) bool {
 	return opener == nil || reflect.ValueOf(opener).Pointer() == reflect.ValueOf(defaultOpener).Pointer()
 }
 
-// NewRootCommand creates a fresh root command with flags bound to local config.
-func NewRootCommand(cfg RootConfig, deps RootDeps) *cobra.Command {
-	cfg = normalizeRootConfig(cfg)
-	deps = normalizeRootDeps(deps)
-
-	cmd := &cobra.Command{
-		Use:           "go-nico-list",
-		Short:         "niconico {user}/video url get video list",
-		Args:          cobra.ArbitraryArgs,
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Version:       cfg.Version,
-	}
-	cmd.SetOut(deps.Stdout)
-	cmd.SetErr(deps.Stderr)
-	cmd.Flags().IntVarP(&cfg.Comment, "comment", "c", cfg.Comment, "lower comment limit `number`")
-	cmd.Flags().StringVarP(&cfg.DateAfter, "dateafter", "a", cfg.DateAfter, "date `YYYYMMDD` after")
-	cmd.Flags().StringVarP(&cfg.DateBefore, "datebefore", "b", cfg.DateBefore, "date `YYYYMMDD` before")
-	cmd.Flags().BoolVarP(&cfg.URL, "url", "u", cfg.URL, "output id add url")
-	cmd.Flags().IntVarP(&cfg.Concurrency, "concurrency-targets", "T", cfg.Concurrency, "number of concurrent input targets")
-	cmd.Flags().IntVarP(&cfg.PageConcurrency, "concurrency-pages", "P", cfg.PageConcurrency, "number of concurrent page requests per target when totalCount is known")
-	cmd.Flags().IntVarP(&cfg.HTTPConcurrency, "concurrency-http", "H", cfg.HTTPConcurrency, "maximum command-wide HTTP requests (0 means no additional maximum)")
-	cmd.Flags().BoolVarP(&cfg.AdaptiveConcurrency, "concurrency-adaptive", "A", cfg.AdaptiveConcurrency, "automatically adjust target, page, and HTTP concurrency; explicit --concurrency-targets, --concurrency-pages, and --concurrency-http values fix their layer")
-	cmd.Flags().BoolVar(&cfg.HTTPMetrics, "http-metrics", cfg.HTTPMetrics, "log aggregate HTTP performance metrics")
-	cmd.Flags().DurationVar(&cfg.HTTPClientTimeout, "timeout", cfg.HTTPClientTimeout, "HTTP client timeout")
-	cmd.Flags().IntVar(&cfg.Retries, "retries", cfg.Retries, "number of retries for requests")
-	cmd.Flags().Float64Var(&cfg.RateLimit, "rate-limit", cfg.RateLimit, "maximum requests per second (0 disables)")
-	cmd.Flags().DurationVar(&cfg.MinInterval, "min-interval", cfg.MinInterval, "minimum interval between requests (0 disables)")
-	cmd.Flags().StringVar(&cfg.InputFilePath, "input-file", cfg.InputFilePath, "read inputs from file (newline-separated)")
-	cmd.Flags().BoolVar(&cfg.ReadStdin, "stdin", cfg.ReadStdin, "read inputs from stdin (newline-separated)")
-	cmd.Flags().StringVar(&cfg.LogFilePath, "logfile", cfg.LogFilePath, "log output file path")
-	cmd.Flags().BoolVar(&cfg.ForceProgress, "progress", cfg.ForceProgress, "force enable progress output")
-	cmd.Flags().BoolVar(&cfg.NoProgress, "no-progress", cfg.NoProgress, "disable progress output")
-	cmd.Flags().BoolVar(&cfg.StrictInput, "strict", cfg.StrictInput, "return non-zero if any input is invalid")
-	cmd.Flags().BoolVar(&cfg.BestEffort, "best-effort", cfg.BestEffort, "always exit 0 while logging fetch errors")
-	cmd.Flags().BoolVar(&cfg.DedupeOutput, "dedupe", cfg.DedupeOutput, "remove duplicate output IDs before output")
-	cmd.Flags().BoolVar(&cfg.NoSortOutput, "no-sort", cfg.NoSortOutput, "skip sorting output IDs for faster output")
-	cmd.Flags().BoolVar(&cfg.JSONOutput, "json", cfg.JSONOutput, "emit JSON output to stdout")
-	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		return runRootCmdWithConfig(cmd, args, &cfg, deps)
-	}
-	return cmd
-}
-
+// normalizeRootConfig fills omitted defaults before Cobra parses explicit flags.
 func normalizeRootConfig(cfg RootConfig) RootConfig {
 	defaults := DefaultConfig()
 	if cfg.DateAfter == "" {
@@ -179,6 +137,7 @@ func normalizeRootConfig(cfg RootConfig) RootConfig {
 	return cfg
 }
 
+// normalizeRootDeps supplies missing dependencies, leaving file openers for the command context.
 func normalizeRootDeps(deps RootDeps) RootDeps {
 	defaults := DefaultDeps()
 	if deps.Stdout == nil {

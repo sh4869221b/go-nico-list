@@ -1,20 +1,15 @@
 {
-  // IntelliSense を使用して利用可能な属性を学べます。
-  // 既存の属性の説明をホバーして表示します。
-  // 詳細情報は次を確認してください: https://go.microsoft.com/fwlink/?linkid=830387
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Launch",
+      "name": "go-nico-list",
       "type": "go",
       "request": "launch",
       "mode": "auto",
-      "program": "${fileDirname}",
-      "env": {},
+      "program": "${workspaceFolder}",
       "args": [
         "-c",
         "50",
-        "-t",
         "https://www.nicovideo.jp/user/108373/video",
         "https://www.nicovideo.jp/user/6383112/video"
       ]

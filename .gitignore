@@ -1,77 +1,41 @@
-### visualstudiocode
-
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
-*.code-workspace
-
-# Local History for Visual Studio Code
-.history/
-
-
-### windows
-
-# Windows thumbnail cache files
-Thumbs.db
-Thumbs.db:encryptable
-ehthumbs.db
-ehthumbs_vista.db
-
-# Dump file
-*.stackdump
-
-# Folder config file
-[Dd]esktop.ini
-
-# Recycle Bin used on file shares
-$RECYCLE.BIN/
-
-# Windows Installer files
-*.cab
-*.msi
-*.msix
-*.msm
-*.msp
-
-# Windows shortcuts
-*.lnk
-
-
-### go
-
-# Binaries for programs and plugins
+# Go builds, tests and coverage
+/go-nico-list
 *.exe
 *.exe~
 *.dll
 *.so
 *.dylib
-
-# Test binary, built with `go test -c`
 *.test
-
-# Output of the go coverage tool, specifically when used with LiteIDE
 *.out
 
-# Dependency directories (remove the comment below to include it)
-# vendor/
-
-
-.idea
-.vscode/
-
+# Release artifacts
 dist/
-
-.cache/
-
-# Local work log (keep untracked)
-WORKLOG.md
-
-# Release-generated artifact
 THIRD_PARTY_NOTICES.md
 
-# Local agent state
+# Local tools and agent state
+.cache/
 .codex/
 .omo/
+WORKLOG.md
 
+# Editors
+.idea
+.vscode/*
+!.vscode/launch.json
+*.code-workspace
+.history/
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+*.stackdump
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.cab
+*.msi
+*.msix
+*.msm
+*.msp
+*.lnk

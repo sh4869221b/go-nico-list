@@ -5,17 +5,21 @@ import (
 	"io"
 )
 
+const nicoWatchURLPrefix = "https://www.nicovideo.jp/watch/"
+
 // outputWriteResult records the output count reported in the summary and any write error.
 type outputWriteResult struct {
 	count int
 	err   error
 }
 
+// lineOutputWriter reuses bounded scratch space across batches of IDs.
 type lineOutputWriter struct {
 	out    io.Writer
 	buffer []byte
 }
 
+// newLineOutputWriter prepares a writer for sorted or streaming line output.
 func newLineOutputWriter(out io.Writer) lineOutputWriter {
 	return lineOutputWriter{out: out, buffer: make([]byte, 0, 4096)}
 }
@@ -43,6 +47,7 @@ func (w lineOutputWriter) writeBatch(items []string, withURL bool) outputWriteRe
 	return outputWriteResult{count: len(items)}
 }
 
+// flushOutput excludes bytes still buffered after a failed flush from the written count.
 func flushOutput(out io.Writer, written int64, err error) (int64, error) {
 	if buf, ok := out.(*bufio.Writer); ok {
 		if flushErr := buf.Flush(); err == nil {

@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"encoding/json/v2"
 	"io"
 	"sync"
 
@@ -77,24 +76,9 @@ func (b *bufferedOutput) write(out io.Writer, inputs jsonInputs, cfg *RootConfig
 		niconico.NiconicoSort(items)
 	}
 	if cfg.JSONOutput {
-		sortTargetResults(b.targets)
-		payload := buildJSONOutput(inputs, b.invalidInputs, b.targets, b.errors, items)
-		// Encode before writing so invalid strings cannot leave a partial JSON object.
-		encoded, err := json.Marshal(&payload)
-		if err != nil {
-			return outputWriteResult{err: err}
-		}
-		n, err := out.Write(append(encoded, '\n'))
-		if n < len(encoded)+1 && err == nil {
-			err = io.ErrShortWrite
-		}
-		written, err := flushOutput(out, int64(n), err)
-		result := outputWriteResult{err: err}
-		if written >= int64(len(encoded)) {
-			result.count = len(items)
-		}
-		return result
-	} else if len(items) > 0 {
+		return b.writeJSON(out, inputs, items)
+	}
+	if len(items) > 0 {
 		return newLineOutputWriter(out).writeBatch(items, cfg.URL)
 	}
 	return outputWriteResult{}

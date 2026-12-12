@@ -33,5 +33,5 @@
 - [ ] `go vet ./...`
 - [ ] `golangci-lint run ./...`
 - [ ] `go test ./...`
-- [ ] Updated docs (`README.md` / `DESIGN.md`) if behavior changed
+- [ ] Updated `README.md` and `docs/README.ja.md` for user-facing changes
 - [ ] Checked release-generated third-party notices if dependencies changed

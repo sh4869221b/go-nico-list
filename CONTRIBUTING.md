@@ -73,8 +73,10 @@ Requires bash and network access.
 - `cmd/`: CLI (flags, IO, validation, concurrency, exit codes)
 - `internal/niconico/`: domain logic (fetch, retry, sorting, types)
 
-If the user-facing behavior changes, update `README.md` and `docs/DESIGN.md`.
-If the idea is not finalized yet, keep it out of `docs/DESIGN.md` and track it in a GitHub Issue.
+The code is the source of truth for current behavior. Use tests to check expected
+outcomes. Record rationale and constraints that the code cannot express in the
+nearest applicable `AGENTS.md`. Use the [root guide](AGENTS.md) for shared guidance.
+Track undecided proposals in GitHub Issues.
 Keep `WORKLOG.md` local-only (git-ignored); do not commit it.
 
 ## Docstring policy
@@ -117,7 +119,7 @@ Keep `WORKLOG.md` local-only (git-ignored); do not commit it.
 
 - CI must be green (generated files, gofmt, go vet, golangci-lint, go test, go test -race).
 - If behavior changes, add or update tests; otherwise explain why in the PR.
-- If user-facing behavior changes, update README.md and docs/DESIGN.md.
+- If user-facing behavior changes, update `README.md` and `docs/README.ja.md` together.
 - If dependencies change, run `go mod tidy`.
 - Breaking changes must be called out in the PR and docs.
 

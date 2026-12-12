@@ -1,47 +1,31 @@
-# CMD PACKAGE GUIDE
+# CLI compatibility
 
-## OVERVIEW
-`cmd/` owns the Cobra command surface: flags, runtime config, input streams, stdout/stderr behavior, progress, logging, concurrency, summaries, and command-level tests.
+- Scripts consume stdout directly. Keep diagnostics off that stream and
+  treat JSON field names, empty values, ordering and summary counts as public
+  interfaces. Preserve fields even if this program never reads them back.
+- Embedded callers handle returned errors themselves. Keep process exit and
+  error printing at the executable boundary to avoid duplicate messages.
+- Preserve the distinction between an omitted option and an explicit default.
+  Scripts can pin one concurrency layer while accepting automatic changes to
+  others. Do not restore removed aliases, especially the former HTTP-only
+  option, which would silently change the scope of tuning.
+- An input and log destination can refer to the same file through different
+  paths or redirected stdin. Keep the checks around opening files to prevent
+  the command from consuming its own logs.
+- Respect ownership on cancellation. Caller-supplied I/O can remain blocked
+  outside the command's control. Avoid leaking command-owned work or losing
+  completed batches when the output writer is still available.
 
-## WHERE TO LOOK
-| Task | Location | Notes |
-| --- | --- | --- |
-| Public command entry | `root_flags.go` | `ExecuteContext` and package `Version`. |
-| Flags/defaults/deps | `root_config.go` | `RootConfig`, `RootDeps`, `DefaultConfig`, `DefaultDeps`, `NewRootCommand`. |
-| Runner | `root_run.go` | Validation, goroutine fan-out, fetch aggregation, summary, output, final error. |
-| Input targets | `input_target.go` | Partial-match user/mylist paths and numeric ID extraction. |
-| Input streams/progress | `root_io.go` | Args/input-file/stdin merge, scanner limit, progress auto-disable. |
-| Buffered output | `root_buffered_output.go`, `root_json.go` | Concurrent result collection, sorted line output, JSON schema, and target ordering. |
-| Test harness | `root_test_helpers_test.go` | Shared `httptest`, command runner, buffers, fake readers/writers. |
+## Verification
 
-## BOUNDARIES
-- Keep niconico HTTP, pagination, retry, rate-limit, filtering, and raw ID sorting in `internal/niconico`.
-- Keep command concerns here: flag validation, input source handling, output formatting, exit-code selection, logging destination, progress visibility, and dependency injection.
-- `RootConfig` should remain the single place for flag values and runtime defaults.
-- `RootDeps` should remain the injection surface for IO, logging, progress factories, input files, and terminal detection.
-- `runRootCmdWithConfig` is the command runner. Split helpers only when they preserve observable CLI behavior.
+Use `root_test_helpers_test.go` to check stdout, stderr and returned errors
+separately. Decode JSON and compare unordered lines as multisets. Concurrent
+fetches make log order and the first observed failure unreliable assertions.
+For output changes, include partial writes and flush errors when relevant.
 
-## OUTPUT RULES
-- stdout is only data: line output or one JSON object.
-- stderr is for progress, warnings, summaries, Cobra error text, and logs unless `--logfile` is set.
-- `--json` disables line output; `--url` does not alter JSON `items`.
-- `--strict` takes precedence over `--best-effort`.
-- Fetch errors can still produce partial stdout results.
-- Invalid inputs are skipped by default; `--strict` makes them non-zero while preserving valid results.
-- Progress auto-disables on non-TTY stderr; `--no-progress` overrides `--progress`.
-
-## TEST PATTERNS
-- Add command tests as focused `root_*_test.go` files near the behavior they cover.
-- Use `newTestRootConfig`, `newTestRootDeps`, or `executeTestRootCommand` from `root_test_helpers_test.go`.
-- Use `httptest.Server` for fetch-facing command tests instead of live API calls.
-- Assert stdout and stderr separately; summaries belong on stderr.
-- For concurrency-sensitive tests, use controllable synchronization (`sync.Once`, channels, context cancellation) instead of sleeping.
-- Cover writer, reader, and close errors when touching IO paths.
-- Keep JSON tests decoding the payload rather than comparing large raw strings.
-
-## GOTCHAS
-- Input matching accepts embedded paths and checks user targets before mylist targets.
-- `bufio.Scanner` input lines are capped at 1 MiB.
-- Fetch/log order and first returned fetch error are nondeterministic because targets run concurrently.
-- Cobra should not print usage for validation failures.
-- If `--logfile` is set, log output moves to the file but Cobra can still print the returned error to stderr.
+For HTTP performance comparisons, measure from command construction through
+final output. Separate short, worker-limited, saturated and overload/recovery
+cases. Report public CLI runs separately from synthetic controller settings
+and historical results. For metrics overhead, compare before/after and
+metrics off/on over five runs per setting. Report noise and allocations and
+investigate median overhead above 5% on stable workloads.

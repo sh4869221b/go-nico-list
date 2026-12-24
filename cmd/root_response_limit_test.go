@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestResponseBodyLimitPreservesPartialResults(t *testing.T) {
@@ -29,6 +30,8 @@ func TestResponseBodyLimitPreservesPartialResults(t *testing.T) {
 					}))
 					defer server.Close()
 					cfg := testFetchConfig(server.URL)
+					// Isolate the body limit from the client timeout under race instrumentation.
+					cfg.HTTPClientTimeout = 15 * time.Second
 					cfg.Retries = 3
 					cfg.HTTPConcurrency, cfg.HTTPMetrics = 1, true
 					cfg.JSONOutput, cfg.NoSortOutput = mode.json, mode.noSort

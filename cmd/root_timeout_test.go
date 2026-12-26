@@ -31,8 +31,7 @@ func TestHTTPTimeoutPreservesPartialResults(t *testing.T) {
 					})
 					defer func() { http.DefaultTransport = originalTransport }()
 
-					cfg := testFetchConfig("https://fixture.invalid")
-					cfg.Retries = 2
+					cfg := RootConfig{BaseURL: "https://fixture.invalid", NoProgress: true}
 					cfg.HTTPConcurrency, cfg.HTTPMetrics = 1, true
 					cfg.AdaptiveConcurrency = mode.adaptive
 					cfg.JSONOutput, cfg.NoSortOutput = mode.json, mode.noSort
@@ -60,9 +59,10 @@ func TestHTTPTimeoutPreservesPartialResults(t *testing.T) {
 						}
 					}
 					event := singleHTTPMetricEvent(t, logs.String())
-					assertHTTPMetricCounter(t, event, "attempts", 3)
+					// One successful page followed by the default five attempts on page two.
+					assertHTTPMetricCounter(t, event, "attempts", 6)
 					assertHTTPMetricCounter(t, event, "page_errors", 1)
-					assertHTTPMetricCounter(t, event, "transport_errors", 2)
+					assertHTTPMetricCounter(t, event, "transport_errors", 5)
 				})
 			})
 		}

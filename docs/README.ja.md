@@ -85,7 +85,7 @@ go-nico-list --stdin --json < users.txt
 | `--rate-limit` | 1 秒あたりのリクエスト数の上限（0 で無効） | `0` |
 | `--min-interval` | リクエストの最小間隔（0 で無効） | `0s` |
 | `--timeout` | HTTP リクエスト 1 回のタイムアウト（正の時間） | `10s` |
-| `--retries` | 初回を含むページごとの最大試行回数（1 以上） | `10` |
+| `--retries` | 初回を含むページごとの最大試行回数（1 以上） | `5` |
 | `--logfile` | 構造化ログの出力先ファイル | `""` |
 | `--http-metrics` | HTTP の計測結果を集計してログに出力 | `false` |
 | `--progress` | 進捗を強制表示 | `false` |

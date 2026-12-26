@@ -85,7 +85,7 @@ Keep the log file separate from the input file and redirected stdin. On Linux an
 | `--rate-limit` | Maximum requests per second (0 disables) | `0` |
 | `--min-interval` | Minimum time between requests (0 disables) | `0s` |
 | `--timeout` | HTTP client timeout per attempt (positive duration) | `10s` |
-| `--retries` | Maximum attempts per page, including the first (at least 1) | `10` |
+| `--retries` | Maximum attempts per page, including the first (at least 1) | `5` |
 | `--logfile` | Redirect structured logs to a file | `""` |
 | `--http-metrics` | Log aggregate HTTP measurements | `false` |
 | `--progress` | Force progress display | `false` |

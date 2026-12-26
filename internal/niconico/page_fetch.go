@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -146,8 +147,11 @@ func fetchPage(
 			}
 			return false, nil
 		}
-		if !lastAttempt && errors.Is(err, io.ErrUnexpectedEOF) {
-			return true, err
+		if !lastAttempt && ctx.Err() == nil {
+			netErr, ok := errors.AsType[net.Error](err)
+			if errors.Is(err, io.ErrUnexpectedEOF) || (ok && netErr.Timeout()) {
+				return true, err
+			}
 		}
 		logger.Error(message, "error", err)
 		return false, err

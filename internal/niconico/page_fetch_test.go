@@ -299,3 +299,41 @@ func TestFetchPageFullFixturePage(t *testing.T) {
 		t.Fatalf("items=%d error=%v", len(page.Items), err)
 	}
 }
+
+func TestFetchPageRetriesBodyTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		firstErr error
+		recover  bool
+	}{
+		{"client timeout", context.DeadlineExceeded, true},
+		{"socket timeout", os.ErrDeadlineExceeded, true},
+		{"exhausted", context.DeadlineExceeded, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			useAdaptiveTestClock(t)
+			attempts := 0
+			client := &http.Client{Transport: controlRoundTripper(func(r *http.Request) (*http.Response, error) {
+				attempts++
+				body := io.MultiReader(strings.NewReader(`{"data":`), iotest.ErrReader(tc.firstErr))
+				if attempts == 2 && tc.recover {
+					body = strings.NewReader(`{"meta":{"status":200},"data":{"items":[]}}`)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body), Request: r}, nil
+			})}
+			control := NewAdaptiveConcurrencyControl(1, false, true)
+			page, err := fetchPage(t.Context(), "http://fixture.invalid", client, 2, nil, slog.New(slog.DiscardHandler), parseUserVideoPage, control)
+			if tc.recover {
+				if err != nil || page.Status != http.StatusOK {
+					t.Fatalf("page=%+v error=%v", page, err)
+				}
+			} else if !errors.Is(err, tc.firstErr) {
+				t.Fatalf("error=%v, want %v", err, tc.firstErr)
+			}
+			got := control.Snapshot()
+			if attempts != 2 || got.Admission.Reserved != 0 || got.Metrics.Counters["retries"] != 1 {
+				t.Fatalf("attempts=%d snapshot=%+v", attempts, got)
+			}
+		})
+	}
+}

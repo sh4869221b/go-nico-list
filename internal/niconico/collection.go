@@ -63,14 +63,14 @@ func collectVideoList(
 
 	first := fetch(1, []string{})
 	if first.terminal() {
-		return collectionResult(nil, first.err)
+		return collectionResult(ctx, nil, first.err)
 	}
 	ids := first.ids
 	if pageConcurrency == 1 || pageConcurrency < 0 || first.totalCount == nil {
 		for page := 2; ; page++ {
 			result := fetch(page, ids)
 			if result.terminal() {
-				return collectionResult(ids, result.err)
+				return collectionResult(ctx, ids, result.err)
 			}
 			ids = result.ids
 		}
@@ -82,12 +82,12 @@ func collectVideoList(
 	}
 	totalPages := 1 + (totalCount-1)/pageSize
 	ids, err := collectPagesParallel(ctx, ids, 2, totalPages, pageConcurrency, fetch, control)
-	return collectionResult(ids, err)
+	return collectionResult(ctx, ids, err)
 }
 
-// collectionResult suppresses canceled fetches and preserves partial results for other errors.
-func collectionResult(ids []string, err error) ([]string, error) {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+// collectionResult suppresses caller cancellation and preserves partial results on HTTP timeouts.
+func collectionResult(ctx context.Context, ids []string, err error) ([]string, error) {
+	if cause := ctx.Err(); cause != nil && errors.Is(err, cause) {
 		return nil, nil
 	}
 	return ids, err

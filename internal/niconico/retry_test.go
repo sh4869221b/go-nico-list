@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -123,34 +124,61 @@ func TestRetriesRequestContextCanceled(t *testing.T) {
 }
 
 func TestRetriesRequestTimeout(t *testing.T) {
-	done := make(chan struct{})
+	for _, tc := range []struct {
+		name    string
+		recover bool
+	}{
+		{"exhausted", false},
+		{"recovered", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			useAdaptiveTestClock(t)
+			var attempts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if attempts.Add(1) == 2 && tc.recover {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				<-r.Context().Done()
+			}))
+			t.Cleanup(server.Close)
+
+			res, err := retriesRequest(t.Context(), server.URL, newAPIClient(200*time.Millisecond), 2, nil, nil, nil)
+			if res != nil {
+				_ = res.Body.Close()
+			}
+			if tc.recover {
+				if err != nil || res == nil || res.StatusCode != http.StatusOK {
+					t.Fatalf("response=%v, error=%v", res, err)
+				}
+			} else if !errors.Is(err, context.DeadlineExceeded) || res != nil {
+				t.Fatalf("response=%v, error=%v, want deadline exceeded", res, err)
+			}
+			if got := attempts.Load(); got != 2 {
+				t.Fatalf("attempts=%d, want 2", got)
+			}
+		})
+	}
+}
+
+func TestRetriesRequestCallerDeadline(t *testing.T) {
+	var attempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
 		<-r.Context().Done()
-		close(done)
 	}))
 	t.Cleanup(server.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
 
-	timeout := 50 * time.Millisecond
-	res, err := retriesRequest(context.Background(), server.URL, newAPIClient(timeout), 3, nil, nil, nil)
-
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("expected context deadline exceeded, got %v", err)
-	}
+	res, err := retriesRequest(ctx, server.URL, newAPIClient(5*time.Second), 3, nil, nil, nil)
 	if res != nil {
 		_ = res.Body.Close()
-		t.Errorf("expected nil response, got %v", res)
 	}
-
-	waitTimeout := time.Second
-	if deadline, ok := t.Deadline(); ok {
-		if remaining := time.Until(deadline) / 2; remaining > 0 {
-			waitTimeout = remaining
-		}
+	if res != nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("response=%v, error=%v, want caller deadline exceeded", res, err)
 	}
-
-	select {
-	case <-done:
-	case <-time.After(waitTimeout):
-		t.Fatal("expected handler to observe timeout")
+	if got := attempts.Load(); got != 1 {
+		t.Fatalf("attempts=%d, want 1", got)
 	}
 }

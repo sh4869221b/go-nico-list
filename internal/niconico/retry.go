@@ -76,7 +76,8 @@ func retriesRequest(ctx context.Context, url string, client *http.Client, retrie
 		}
 		delay = 0
 		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			// Client.Timeout can expire while the caller still has time to retry.
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 				return nil, err
 			}
 			lastErr = err

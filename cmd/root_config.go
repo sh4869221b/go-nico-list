@@ -78,7 +78,7 @@ func DefaultDeps() RootDeps {
 		Stdout:      os.Stdout,
 		Stderr:      os.Stderr,
 		Logger:      slog.New(slog.NewJSONHandler(os.Stderr, nil)),
-		OpenLogFile: defaultOpenLogFile,
+		OpenLogFile: logfile.OpenFile,
 		ProgressBarNew: func(max int64, writer io.Writer, visible bool) *progressbar.ProgressBar {
 			return progressbar.NewOptions64(
 				max,
@@ -89,11 +89,6 @@ func DefaultDeps() RootDeps {
 		OpenInputFile: defaultOpenInputFile,
 		IsTerminal:    defaultIsTerminal,
 	}
-}
-
-// defaultOpenLogFile opens a log for callers using DefaultDeps directly.
-func defaultOpenLogFile(path string) (io.WriteCloser, error) {
-	return logfile.OpenFile(path)
 }
 
 // defaultOpenInputFile opens an input without a command context.

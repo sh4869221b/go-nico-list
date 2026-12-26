@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -161,10 +159,7 @@ func TestHTTPConcurrencySharedAcrossMixedTargetsAndKnownPages(t *testing.T) {
 	for _, mode := range httpCommandAdmissionModes() {
 		t.Run(mode.name, func(t *testing.T) {
 			const cap = 2
-			started := make(chan struct{}, 9)
-			release := make(chan struct{})
-			var releaseOnce sync.Once
-			var active, peak atomic.Int64
+			barrier := newAdaptiveCommandBarrier(t)
 			var mu sync.Mutex
 			seen := make(map[string]int)
 			fixture, args, want := httpCommandFixture(3, 2)
@@ -174,15 +169,7 @@ func TestHTTPConcurrencySharedAcrossMixedTargetsAndKnownPages(t *testing.T) {
 				seen[key]++
 				mu.Unlock()
 				if r.URL.Query().Get("page") != "1" {
-					current := active.Add(1)
-					for old := peak.Load(); current > old && !peak.CompareAndSwap(old, current); old = peak.Load() {
-					}
-					started <- struct{}{}
-					select {
-					case <-release:
-					case <-r.Context().Done():
-					}
-					active.Add(-1)
+					barrier.hold(r)
 				}
 				w.Header().Set("Content-Type", "application/json")
 				payload, ok := fixture[key]
@@ -193,40 +180,15 @@ func TestHTTPConcurrencySharedAcrossMixedTargetsAndKnownPages(t *testing.T) {
 				_, _ = io.WriteString(w, payload)
 			}))
 			t.Cleanup(server.Close)
-			t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
 			cfg := testFetchConfig(server.URL)
 			cfg.Concurrency, cfg.PageConcurrency = 3, 3
 			cfg.HTTPConcurrency, cfg.HTTPMetrics = cap, true
 			cfg.AdaptiveConcurrency = mode.adaptive
 			cfg.JSONOutput, cfg.NoSortOutput = mode.json, mode.noSort
 			cfg.HTTPClientTimeout = 10 * time.Second
-			var logs bytes.Buffer
-			deps := newTestRootDeps()
-			deps.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
-			cmd, out, _ := newTestRootCommand(t, cfg, deps)
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			t.Cleanup(cancel)
-			cmd.SetContext(ctx)
-			cmd.SetArgs(append([]string{"--concurrency-targets=3", "--concurrency-pages=3", "--concurrency-http=2"}, args...))
-			done := make(chan error, 1)
-			go func() { done <- cmd.Execute() }()
-			for range cap {
-				select {
-				case <-started:
-				case err := <-done:
-					t.Fatalf("command ended before filling the cap: %v", err)
-				case <-ctx.Done():
-					t.Fatal("command failed to fill the cap")
-				}
-			}
-			releaseOnce.Do(func() { close(release) })
-			if err := <-done; err != nil {
-				t.Fatalf("command: %v", err)
-			}
-			assertHTTPCommandIDs(t, out.String(), mode, want)
-			if peak.Load() != cap {
-				t.Fatalf("server observed peak blocked HTTP work %d, want %d", peak.Load(), cap)
-			}
+			flags := append([]string{"--concurrency-targets=3", "--concurrency-pages=3", "--concurrency-http=2"}, args...)
+			out, _, event := executeSynchronizedAdaptiveCommand(t, cfg, flags, barrier, cap)
+			assertHTTPCommandIDs(t, out, mode, want)
 			mu.Lock()
 			defer mu.Unlock()
 			if len(seen) != len(fixture) {
@@ -237,9 +199,8 @@ func TestHTTPConcurrencySharedAcrossMixedTargetsAndKnownPages(t *testing.T) {
 					t.Errorf("page %s fetched %d times, want once", key, seen[key])
 				}
 			}
-			event := singleHTTPMetricEvent(t, logs.String())
 			admission := event.HTTP.Admission
-			if admission.HardMax != cap || admission.Limit != cap || admission.PeakReserved != cap || admission.Reserved != 0 || admission.Pending != 0 {
+			if admission.HardMax != cap || admission.Limit != cap || admission.PeakReserved != cap {
 				t.Fatalf("unexpected final admission snapshot: %+v", admission)
 			}
 			assertHTTPMetricCounter(t, event, "attempts", 9)

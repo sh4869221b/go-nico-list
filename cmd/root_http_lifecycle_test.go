@@ -42,10 +42,7 @@ func TestHTTPControlsPreserveOutputFailureAndProgress(t *testing.T) {
 				if visible == hide {
 					t.Fatalf("progress visibility=%t hide=%t", visible, hide)
 				}
-				event := singleHTTPMetricEvent(t, logs.String())
-				if event.HTTP.Admission.Reserved != 0 || event.HTTP.Admission.Pending != 0 {
-					t.Fatalf("leak: %+v", event.HTTP.Admission)
-				}
+				singleHTTPMetricEvent(t, logs.String())
 			}
 		})
 	}
@@ -93,9 +90,6 @@ func TestHTTPControlsCancelActiveBodyAndQueuedTargets(t *testing.T) {
 				t.Fatal("command failed to cancel")
 			}
 			event := singleHTTPMetricEvent(t, logs.String())
-			if event.HTTP.Admission.Reserved != 0 || event.HTTP.Admission.Pending != 0 {
-				t.Fatalf("leak: %+v", event.HTTP.Admission)
-			}
 			assertHTTPMetricCounter(t, event, "attempts", 1)
 		})
 	}

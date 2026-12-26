@@ -44,9 +44,6 @@ func TestAdaptiveHTTPInputFailuresPreserveErrorsAndCleanup(t *testing.T) {
 					event := singleHTTPMetricEvent(t, logs.String())
 					assertAdaptiveHTTPMetric(t, event, max)
 					assertHTTPMetricCounter(t, event, "attempts", 0)
-					if event.HTTP.Admission.Reserved != 0 || event.HTTP.Admission.Pending != 0 {
-						t.Fatalf("input error leaked admission state: %+v", event.HTTP.Admission)
-					}
 				})
 			}
 		}

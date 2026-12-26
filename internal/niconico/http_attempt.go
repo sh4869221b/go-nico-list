@@ -87,16 +87,6 @@ func performHTTPAttempt(client *http.Client, req *http.Request, attempt int, con
 		status := 0
 		if res != nil {
 			status = res.StatusCode
-			if res.Body != nil {
-				closeStarted := time.Now()
-				closeErr := res.Body.Close()
-				if metrics != nil {
-					metrics.observe("body_close", time.Since(closeStarted))
-					if closeErr != nil {
-						metrics.addCounter("close_errors", 1)
-					}
-				}
-			}
 		}
 		if stopTrace != nil {
 			stopTrace()

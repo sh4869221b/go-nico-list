@@ -29,7 +29,7 @@ All units are seconds. Each duration has `total_count`, cumulative `total_second
 - `adaptive_wait` measures additional time spent waiting for a shared cooldown or paced recovery beyond the request's own retry delay.
 - `connection_acquire`, `dns`, `connect`, `tls`: observed trace event intervals. A fresh trace is attached to each application attempt. Missing events produce no samples; reused connections usually have no DNS/connect/TLS sample.
 - `ttfb` measures the time from the start of an attempt to the first response byte. Redirects do not restart this interval.
-- `body_read` includes waiting for response bytes and buffering the body. `body_close` measures the body Close call. `decode` measures page parsing.
+- `body_read` includes waiting for response bytes and buffering the body. `body_close` measures explicit Close calls by the command. A rejected redirect produces no sample because the HTTP client already closed the body. `decode` measures page parsing.
 
 Service, body and trace intervals overlap. Never sum these distributions to reconstruct wall time. Network time can include local client/transport scheduling and callback overhead; these are application observations, not packet-level measurements.
 

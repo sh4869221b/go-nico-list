@@ -15,11 +15,7 @@ import (
 
 func TestRunRootCmdFlushesSuppliedStdoutBuffer(t *testing.T) {
 	server := newSingleVideoServer(t)
-	for _, mode := range []httpCommandOutputMode{
-		{name: "sorted"},
-		{name: "no-sort", noSort: true},
-		{name: "json", json: true},
-	} {
+	for _, mode := range lineAndJSONOutputModes {
 		for _, writeErr := range []error{nil, io.ErrClosedPipe} {
 			t.Run(fmt.Sprintf("%s/err=%v", mode.name, writeErr), func(t *testing.T) {
 				cfg := testFetchConfig(server.URL)
@@ -55,11 +51,7 @@ func TestRunRootCmdFlushesSuppliedStdoutBuffer(t *testing.T) {
 
 func TestRunRootCmdReturnsOutputWriteError(t *testing.T) {
 	server := newSingleVideoServer(t)
-	for _, mode := range []httpCommandOutputMode{
-		{name: "sorted"},
-		{name: "no-sort", noSort: true},
-		{name: "json", json: true},
-	} {
+	for _, mode := range lineAndJSONOutputModes {
 		t.Run(mode.name, func(t *testing.T) {
 			cfg := testFetchConfig(server.URL)
 			cfg.JSONOutput, cfg.NoSortOutput = mode.json, mode.noSort

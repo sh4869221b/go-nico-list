@@ -52,13 +52,12 @@ func TestWriteLineOutputWithLongID(t *testing.T) {
 }
 
 type countingWriter struct {
-	buf    bytes.Buffer
 	writes int
 }
 
 func (w *countingWriter) Write(p []byte) (int, error) {
 	w.writes++
-	return w.buf.Write(p)
+	return len(p), nil
 }
 
 func TestBufferedLineOutputSortsMixedDensityBatches(t *testing.T) {

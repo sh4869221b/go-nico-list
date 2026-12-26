@@ -186,7 +186,6 @@ type adaptiveController struct {
 
 func newAdaptiveController(maximum int, now time.Time) *adaptiveController {
 	// Zero records the absence of a configured ceiling, not unlimited admission.
-	maximum = max(0, maximum)
 	initial := 8
 	if maximum > 0 {
 		initial = min(initial, maximum)

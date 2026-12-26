@@ -113,7 +113,7 @@ func collectPagesParallel(
 		var wg sync.WaitGroup
 		defer close(results)
 		defer wg.Wait()
-		for page := startPage; page <= endPage; {
+		for page := startPage; page <= endPage; page++ {
 			if err := gate.Acquire(schedulingCtx); err != nil {
 				return
 			}
@@ -147,10 +147,6 @@ func collectPagesParallel(
 				case <-ctx.Done():
 				}
 			}(page)
-			if page == endPage {
-				return
-			}
-			page++
 		}
 	}()
 
@@ -176,12 +172,8 @@ func collectPagesParallel(
 	if terminal.page == 0 {
 		ids = slices.Grow(ids, collected)
 	}
-	for page := startPage; page <= endPage && (terminal.page == 0 || page < terminal.page); {
+	for page := startPage; page <= endPage && (terminal.page == 0 || page < terminal.page); page++ {
 		ids = append(ids, idsByPage[page]...)
-		if page == endPage {
-			break
-		}
-		page++
 	}
 	return ids, terminal.err
 }

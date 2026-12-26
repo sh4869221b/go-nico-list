@@ -109,9 +109,6 @@ func (c *HTTPControl) updateAdaptiveLimitLocked(previousLimit int) {
 }
 
 func (c *HTTPControl) acquire(ctx context.Context) error {
-	if c == nil {
-		return ctx.Err()
-	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -166,9 +163,6 @@ func (c *HTTPControl) grantLocked() {
 }
 
 func (c *HTTPControl) release() {
-	if c == nil {
-		return
-	}
 	c.mu.Lock()
 	c.reserved--
 	c.grantLocked()

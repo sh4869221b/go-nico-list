@@ -69,21 +69,17 @@ func TestRunRootCmdNoSortStreamsReadyTargetBeforeSlowTargetCompletes(t *testing.
 	releaseSlow := func() { releaseSlowTargetOnce.Do(func() { close(releaseSlowTarget) }) }
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") != "1" {
+			_, _ = io.WriteString(w, `{"meta":{"status":200},"data":{"items":[]}}`)
+			return
+		}
 		if strings.Contains(r.URL.Path, "/users/1/") {
 			select {
 			case <-releaseSlowTarget:
 			case <-r.Context().Done():
 				return
 			}
-			if r.URL.Query().Get("page") != "1" {
-				_, _ = io.WriteString(w, `{"meta":{"status":200},"data":{"items":[]}}`)
-				return
-			}
 			_, _ = io.WriteString(w, `{"meta":{"status":200},"data":{"items":[{"essential":{"id":"sm1","registeredAt":"2024-01-10T00:00:00Z","count":{"comment":10}}}]}}`)
-			return
-		}
-		if r.URL.Query().Get("page") != "1" {
-			_, _ = io.WriteString(w, `{"meta":{"status":200},"data":{"items":[]}}`)
 			return
 		}
 		_, _ = io.WriteString(w, `{"meta":{"status":200},"data":{"items":[{"essential":{"id":"sm2","registeredAt":"2024-01-10T00:00:00Z","count":{"comment":10}}}]}}`)

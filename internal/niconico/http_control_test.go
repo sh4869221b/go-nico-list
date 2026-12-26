@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"runtime"
 	"strings"
 	"sync"
@@ -176,18 +175,17 @@ func TestHTTPControlHoldsUntilCloseCompletes(t *testing.T) {
 
 func TestHTTPControlRetryReleasesBeforeBackoff(t *testing.T) {
 	c := NewHTTPControl(1, true)
-	originalTransport := http.DefaultTransport
 	originalSleep := sleepFn
-	t.Cleanup(func() { http.DefaultTransport = originalTransport; sleepFn = originalSleep })
+	t.Cleanup(func() { sleepFn = originalSleep })
 	calls := 0
-	http.DefaultTransport = controlRoundTripper(func(r *http.Request) (*http.Response, error) {
+	client := &http.Client{Timeout: time.Second, Transport: controlRoundTripper(func(r *http.Request) (*http.Response, error) {
 		calls++
 		status := http.StatusTooManyRequests
 		if calls == 2 {
 			status = http.StatusOK
 		}
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{"Retry-After": []string{"2"}}, Request: r}, nil
-	})
+	})}
 	var delays []time.Duration
 	sleepFn = func(ctx context.Context, d time.Duration) error {
 		if d > 0 {
@@ -198,7 +196,7 @@ func TestHTTPControlRetryReleasesBeforeBackoff(t *testing.T) {
 		}
 		return ctx.Err()
 	}
-	res, err := retriesRequest(context.Background(), "http://fixture.invalid", newAPIClient(time.Second), 2, nil, c, nil)
+	res, err := retriesRequest(context.Background(), "http://fixture.invalid", client, 2, nil, c, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,14 +288,12 @@ func TestHTTPMeasuredPageOutcomes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			original := http.DefaultTransport
-			t.Cleanup(func() { http.DefaultTransport = original })
 			body := &failingControlBody{Reader: strings.NewReader(tc.payload), readErr: tc.readErr, closeErr: tc.closeErr}
-			http.DefaultTransport = controlRoundTripper(func(r *http.Request) (*http.Response, error) {
+			client := &http.Client{Timeout: time.Second, Transport: controlRoundTripper(func(r *http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: tc.status, Body: body, Header: make(http.Header), Request: r}, nil
-			})
+			})}
 			c := NewHTTPControl(1, true)
-			_, err := fetchPage(context.Background(), "http://fixture.invalid", newAPIClient(time.Second), 1, nil, slog.New(slog.DiscardHandler), parseUserVideoPage, c)
+			_, err := fetchPage(context.Background(), "http://fixture.invalid", client, 1, nil, slog.New(slog.DiscardHandler), parseUserVideoPage, c)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("error: %v", err)
 			}
@@ -310,12 +306,12 @@ func TestHTTPMeasuredPageOutcomes(t *testing.T) {
 }
 
 func TestHTTPControlTransportFailureAndCanceledBackoff(t *testing.T) {
-	originalTransport, originalSleep := http.DefaultTransport, sleepFn
-	t.Cleanup(func() { http.DefaultTransport = originalTransport; sleepFn = originalSleep })
-	http.DefaultTransport = controlRoundTripper(func(*http.Request) (*http.Response, error) { return nil, errors.New("transport failed") })
+	originalSleep := sleepFn
+	t.Cleanup(func() { sleepFn = originalSleep })
+	client := &http.Client{Timeout: time.Second, Transport: controlRoundTripper(func(*http.Request) (*http.Response, error) { return nil, errors.New("transport failed") })}
 	c := NewHTTPControl(1, true)
 	sleepFn = func(context.Context, time.Duration) error { return context.Canceled }
-	res, err := retriesRequest(context.Background(), "http://fixture.invalid", newAPIClient(time.Second), 3, nil, c, nil)
+	res, err := retriesRequest(context.Background(), "http://fixture.invalid", client, 3, nil, c, nil)
 	if res != nil {
 		_ = res.Body.Close()
 	}
@@ -353,18 +349,28 @@ func TestHTTPControlRateReservationWaitsForCap(t *testing.T) {
 }
 
 func TestHTTPControlRedirectErrorPreservesStatus(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/again", http.StatusFound) }))
-	defer server.Close()
-	c := NewHTTPControl(1, true)
-	res, err := retriesRequest(context.Background(), server.URL, newAPIClient(time.Second), 1, nil, c, nil)
-	if res != nil {
-		_ = res.Body.Close()
-	}
-	if err == nil {
-		t.Fatal("redirect loop unexpectedly succeeded")
-	}
-	got := c.Snapshot()
-	if got.Admission.Reserved != 0 || got.Metrics.Counters["attempts"] != 1 || got.Metrics.Counters["transport_errors"] != 1 || got.Metrics.Counters["http_other"] != 1 || got.Metrics.Durations["body_close"].Count != 1 {
-		t.Fatalf("snapshot: %+v", got)
+	redirectErr := errors.New("rejected redirect")
+	for _, c := range []*HTTPControl{nil, NewHTTPControl(1, true)} {
+		body := &failingControlBody{Reader: strings.NewReader("")}
+		client := &http.Client{
+			Transport: controlRoundTripper(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusFound, Body: body, Header: http.Header{"Location": []string{"/again"}}, Request: r}, nil
+			}),
+			CheckRedirect: func(*http.Request, []*http.Request) error { return redirectErr },
+		}
+		res, err := retriesRequest(context.Background(), "http://fixture.invalid", client, 1, nil, c, nil)
+		if res != nil {
+			_ = res.Body.Close()
+			t.Fatalf("unexpected response after rejected redirect: %v", res.StatusCode)
+		}
+		if !errors.Is(err, redirectErr) || body.closes != 1 {
+			t.Fatalf("error=%v closes=%d, want redirect error and one close", err, body.closes)
+		}
+		if c != nil {
+			got := c.Snapshot()
+			if got.Admission.Reserved != 0 || got.Metrics.Counters["attempts"] != 1 || got.Metrics.Counters["transport_errors"] != 1 || got.Metrics.Counters["http_other"] != 1 || got.Metrics.Durations["body_close"].Count != 0 {
+				t.Fatalf("snapshot: %+v", got)
+			}
+		}
 	}
 }

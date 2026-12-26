@@ -9,11 +9,7 @@ import (
 
 func TestLargeTargetConcurrencyDoesNotSizeQueues(t *testing.T) {
 	server := newSingleVideoServer(t)
-	for _, mode := range []httpCommandOutputMode{
-		{name: "sorted"},
-		{name: "no-sort", noSort: true},
-		{name: "json", json: true},
-	} {
+	for _, mode := range lineAndJSONOutputModes {
 		t.Run(mode.name, func(t *testing.T) {
 			cfg := testFetchConfig(server.URL)
 			cfg.NoSortOutput, cfg.JSONOutput = mode.noSort, mode.json
@@ -56,16 +52,13 @@ func TestConcurrencyFlagHelpAndDefaults(t *testing.T) {
 			if flag.Value.Type() != test.valueType || flag.DefValue != test.defValue || flag.Shorthand != test.shorthand {
 				t.Fatalf("--%s: type=%q default=%q shorthand=%q, want %q %q %q", test.name, flag.Value.Type(), flag.DefValue, flag.Shorthand, test.valueType, test.defValue, test.shorthand)
 			}
-			if !strings.Contains(out.String(), "--"+test.name) {
-				t.Fatalf("help does not list --%s: %s", test.name, out.String())
-			}
 			if !strings.Contains(out.String(), "-"+test.shorthand+", --"+test.name) {
 				t.Fatalf("help does not pair -%s with --%s: %s", test.shorthand, test.name, out.String())
 			}
 		})
 	}
 	for _, token := range strings.Fields(out.String()) {
-		switch token {
+		switch strings.TrimSuffix(token, "[=true|false]") {
 		case "-n,", "--concurrency", "--page-concurrency", "--http-concurrency", "--adaptive-concurrency", "--adaptive-http-concurrency":
 			t.Errorf("help lists removed flag %s", token)
 		}

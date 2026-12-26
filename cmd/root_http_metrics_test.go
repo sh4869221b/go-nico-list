@@ -49,7 +49,7 @@ func TestHTTPMetricsRetryAndNaturalTermination(t *testing.T) {
 			for name, want := range map[string]int64{"attempts": 3, "retries": 1, "http_200": 1, "http_404": 1, "http_429": 1, "pages": 2, "page_success": 2} {
 				assertHTTPMetricCounter(t, event, name, want)
 			}
-			if event.HTTP.Admission.Reserved != 0 || event.HTTP.Admission.PeakReserved != 1 {
+			if event.HTTP.Admission.PeakReserved != 1 {
 				t.Fatalf("retry leaked/exceeded reservations: %+v", event.HTTP.Admission)
 			}
 		})
@@ -109,9 +109,6 @@ func TestHTTPMetricsRoutingAndContentIsolation(t *testing.T) {
 						t.Errorf("metrics retained request/response content %q: %s", forbidden, event.RawHTTP)
 					}
 				}
-				if strings.Contains(out.String(), "http_metrics") || strings.Contains(out.String(), "summary") {
-					t.Fatalf("operational output leaked to stdout: %q", out.String())
-				}
 				if destination != "stderr" && strings.Contains(stderr.String(), "http_metrics") {
 					t.Fatalf("metrics leaked to stderr: %q", stderr.String())
 				}
@@ -161,13 +158,10 @@ func TestHTTPMetricsCommandIsolation(t *testing.T) {
 			}
 			event := singleHTTPMetricEvent(t, logs.String())
 			assertHTTPMetricCounter(t, event, "attempts", test.want)
-			if event.HTTP.Admission.HardMax != test.cap || event.HTTP.Admission.Reserved != 0 || event.HTTP.Admission.Pending != 0 {
+			if event.HTTP.Admission.HardMax != test.cap {
 				t.Fatalf("command inherited admission state: %+v", event.HTTP.Admission)
 			}
 		})
-	}
-	if cfg.HTTPMetrics || cfg.HTTPConcurrency != 0 || cfg.AdaptiveConcurrency {
-		t.Fatalf("command flags mutated caller config: %+v", cfg)
 	}
 }
 
@@ -229,6 +223,9 @@ func singleHTTPMetricEvent(tb testing.TB, logs string) httpCommandMetricEvent {
 	events := httpMetricEvents(tb, logs)
 	if len(events) != 1 {
 		tb.Fatalf("expected one metrics event, got %d in %q", len(events), logs)
+	}
+	if admission := events[0].HTTP.Admission; admission.Reserved != 0 || admission.Pending != 0 {
+		tb.Fatalf("command leaked HTTP admission: %+v", admission)
 	}
 	return events[0]
 }

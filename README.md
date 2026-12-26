@@ -77,7 +77,7 @@ Keep the log file separate from the input file and redirected stdin. On Linux an
 | `--no-sort` | Skip numeric sorting of video IDs | `false` |
 | `--json` | Write a JSON report to stdout | `false` |
 | `--strict` | Fail on invalid input | `false` |
-| `--best-effort` | Allow fetch errors without failing the command | `false` |
+| `--best-effort` | Ignore only fetch errors when setting the exit status | `false` |
 | `-T, --concurrency-targets` | Concurrent input targets (at least 1) | `3` |
 | `-P, --concurrency-pages` | Concurrent pages per target (at least 1) | `1` |
 | `-H, --concurrency-http` | Command-wide HTTP limit (0 for no additional cap) | `0` |

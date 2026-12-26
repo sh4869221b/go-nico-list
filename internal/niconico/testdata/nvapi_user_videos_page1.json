@@ -28,8 +28,8 @@
           "shortDescription": "desc",
           "latestCommentSummary": "summary",
           "isChannelVideo": false,
-          "isPaymentRequired": false,
-          "playbackPosition": null,
+          "isPaymentRequired": true,
+          "playbackPosition": 42,
           "owner": {
             "ownerType": "user",
             "id": "1",
@@ -38,7 +38,7 @@
           },
           "requireSensitiveMasking": false,
           "videoLive": null,
-          "9d091f87": false,
+          "9d091f87": true,
           "acf68865": false
         }
       },
@@ -64,7 +64,7 @@
           "duration": 240,
           "shortDescription": "desc-2",
           "latestCommentSummary": "summary-2",
-          "isChannelVideo": false,
+          "isChannelVideo": true,
           "isPaymentRequired": false,
           "playbackPosition": null,
           "owner": {
@@ -73,10 +73,10 @@
             "name": "owner-2",
             "iconUrl": "https://example.invalid/icon2.png"
           },
-          "requireSensitiveMasking": false,
-          "videoLive": null,
+          "requireSensitiveMasking": true,
+          "videoLive": {"id": "lv2"},
           "9d091f87": false,
-          "acf68865": false
+          "acf68865": true
         }
       }
     ]

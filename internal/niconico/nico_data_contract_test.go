@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -34,9 +35,14 @@ func TestNicoDataContract(t *testing.T) {
 		registeredAt time.Time
 		duration     int
 		textSuffix   string
+		flags        [5]bool
+		position     any
+		live         any
 	}{
-		{"sm9", [4]int{100, 12, 3, 8}, time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC), 120, ""},
-		{"sm10", [4]int{200, 34, 5, 13}, time.Date(2025, 1, 3, 4, 5, 6, 0, time.UTC), 240, "-2"},
+		{"sm9", [4]int{100, 12, 3, 8}, time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC), 120, "",
+			[5]bool{false, true, false, true, false}, 42.0, nil},
+		{"sm10", [4]int{200, 34, 5, 13}, time.Date(2025, 1, 3, 4, 5, 6, 0, time.UTC), 240, "-2",
+			[5]bool{true, false, true, false, true}, nil, map[string]any{"id": "lv2"}},
 	} {
 		t.Run(want.id, func(t *testing.T) {
 			got := payload.Data.Items[i].Essential
@@ -64,11 +70,12 @@ func TestNicoDataContract(t *testing.T) {
 			if got.Duration != want.duration || got.ShortDescription != "desc"+want.textSuffix || got.LatestCommentSummary != "summary"+want.textSuffix {
 				t.Fatalf("duration/text: duration=%d short=%q summary=%q", got.Duration, got.ShortDescription, got.LatestCommentSummary)
 			}
-			if got.IsChannelVideo || got.IsPaymentRequired || got.RequireSensitiveMasking || got.NineD091F87 || got.Acf68865 {
-				t.Fatalf("unexpected boolean flags: %+v", got)
+			flags := [5]bool{got.IsChannelVideo, got.IsPaymentRequired, got.RequireSensitiveMasking, got.NineD091F87, got.Acf68865}
+			if flags != want.flags {
+				t.Fatalf("flags: got %v, want %v", flags, want.flags)
 			}
-			if got.PlaybackPosition != nil || got.VideoLive != nil {
-				t.Fatalf("playbackPosition/videoLive: got %#v %#v, want nil", got.PlaybackPosition, got.VideoLive)
+			if got.PlaybackPosition != want.position || !reflect.DeepEqual(got.VideoLive, want.live) {
+				t.Fatalf("playbackPosition/videoLive: got %#v %#v, want %#v %#v", got.PlaybackPosition, got.VideoLive, want.position, want.live)
 			}
 		})
 	}

@@ -38,7 +38,7 @@ func runRootCmdWithConfig(cmd *cobra.Command, args []string, cfg *RootConfig, de
 		}
 		var logFile io.WriteCloser
 		var err error
-		if usesOSOpener(deps.OpenLogFile, defaultOpenLogFile) {
+		if usesOSOpener(deps.OpenLogFile, logfile.OpenFile) {
 			logFile, err = logfile.Open(ctx, cfg.LogFilePath, nil)
 		} else {
 			logFile, err = deps.OpenLogFile(cfg.LogFilePath)

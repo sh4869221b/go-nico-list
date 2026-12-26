@@ -72,19 +72,17 @@ func TestReadPageBodyBufferBoundary(t *testing.T) {
 }
 
 func TestFetchPageCountsPartialLargeBody(t *testing.T) {
-	original := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = original })
 	payload := strings.Repeat(" ", 200<<10)
-	http.DefaultTransport = controlRoundTripper(func(r *http.Request) (*http.Response, error) {
+	client := &http.Client{Timeout: time.Second, Transport: controlRoundTripper(func(r *http.Request) (*http.Response, error) {
 		body := io.MultiReader(strings.NewReader(payload), iotest.ErrReader(context.Canceled))
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(body), ContentLength: -1, Header: make(http.Header), Request: r}, nil
-	})
+	})}
 	control := NewHTTPControl(1, true)
 	parse := func([]byte) (parsedPage, error) {
 		t.Fatal("partial body decoded")
 		return parsedPage{}, nil
 	}
-	_, err := fetchPage(context.Background(), "http://fixture.invalid", newAPIClient(time.Second), 1, nil, slog.New(slog.DiscardHandler), parse, control)
+	_, err := fetchPage(context.Background(), "http://fixture.invalid", client, 1, nil, slog.New(slog.DiscardHandler), parse, control)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("read error = %v, want context cancellation", err)
 	}
@@ -257,17 +255,15 @@ func (b *oversizedPageBody) Close() error { b.closes++; return nil }
 func TestFetchPageStopsReadingHugeBody(t *testing.T) {
 	for _, measured := range []bool{false, true} {
 		t.Run(strconv.FormatBool(measured), func(t *testing.T) {
-			original := http.DefaultTransport
-			t.Cleanup(func() { http.DefaultTransport = original })
 			body := &oversizedPageBody{}
-			http.DefaultTransport = controlRoundTripper(func(r *http.Request) (*http.Response, error) {
+			client := &http.Client{Timeout: time.Second, Transport: controlRoundTripper(func(r *http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: 200, Body: body, ContentLength: 1 << 40, Header: make(http.Header), Request: r}, nil
-			})
+			})}
 			var control *HTTPControl
 			if measured {
 				control = NewHTTPControl(1, true)
 			}
-			_, err := fetchPage(context.Background(), "http://fixture.invalid", newAPIClient(time.Second), 3, nil, slog.New(slog.DiscardHandler), func([]byte) (parsedPage, error) { t.Fatal("oversized body decoded"); return parsedPage{}, nil }, control)
+			_, err := fetchPage(context.Background(), "http://fixture.invalid", client, 3, nil, slog.New(slog.DiscardHandler), func([]byte) (parsedPage, error) { t.Fatal("oversized body decoded"); return parsedPage{}, nil }, control)
 			if !errors.Is(err, errPageBodyTooLarge) || err.Error() != "response body exceeds 8 MiB limit" || body.read != maxPageBodyBytes+1 || body.closes != 1 {
 				t.Fatalf("err=%v read=%d closes=%d", err, body.read, body.closes)
 			}

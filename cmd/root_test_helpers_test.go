@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -37,14 +36,7 @@ func newTestRootCommand(t *testing.T, cfg RootConfig, deps RootDeps) (*cobra.Com
 	if deps.Stderr == nil {
 		deps.Stderr = errOut
 	}
-	if deps.Logger == nil {
-		deps.Logger = slog.New(slog.DiscardHandler)
-	}
-	if deps.IsTerminal == nil {
-		deps.IsTerminal = func(io.Writer) bool { return false }
-	}
 	cmd := NewRootCommand(cfg, deps)
-	cmd.SetContext(context.Background())
 	return cmd, out, errOut
 }
 

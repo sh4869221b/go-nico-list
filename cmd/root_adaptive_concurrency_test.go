@@ -243,8 +243,5 @@ func executeSynchronizedAdaptiveCommand(t *testing.T, cfg RootConfig, args []str
 		t.Fatalf("server observed concurrency %d, want %d", got, peak)
 	}
 	event := singleHTTPMetricEvent(t, logs.String())
-	if event.HTTP.Admission.Reserved != 0 || event.HTTP.Admission.Pending != 0 {
-		t.Fatalf("command leaked HTTP admission: %+v", event.HTTP.Admission)
-	}
 	return out.String(), errOut.String(), event
 }

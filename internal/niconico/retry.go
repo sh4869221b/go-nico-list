@@ -76,9 +76,6 @@ func retriesRequest(ctx context.Context, url string, client *http.Client, retrie
 		}
 		delay = 0
 		if err != nil {
-			if res != nil {
-				_ = res.Body.Close()
-			}
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return nil, err
 			}

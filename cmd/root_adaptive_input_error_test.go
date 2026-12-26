@@ -125,9 +125,6 @@ func TestAdaptiveBufferedInputErrorCompletesCountedTarget(t *testing.T) {
 					event := singleHTTPMetricEvent(t, logs.String())
 					assertHTTPMetricCounter(t, event, "attempts", 1)
 					assertAdaptiveHTTPMetric(t, event, 1, true)
-					if event.HTTP.Admission.Reserved != 0 || event.HTTP.Admission.Pending != 0 {
-						t.Errorf("input error leaked admission state: %+v", event.HTTP.Admission)
-					}
 				})
 			})
 		}

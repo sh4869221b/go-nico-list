@@ -45,7 +45,7 @@ func NewRootCommand(cfg RootConfig, deps RootDeps) *cobra.Command {
 	flags.BoolVarP(&cfg.AdaptiveConcurrency, "concurrency-adaptive", "A", cfg.AdaptiveConcurrency, "automatically adjust target, page, and HTTP concurrency; explicit --concurrency-targets, --concurrency-pages, and --concurrency-http values fix their layer")
 	flags.BoolVar(&cfg.HTTPMetrics, "http-metrics", cfg.HTTPMetrics, "log aggregate HTTP performance metrics")
 	flags.DurationVar(&cfg.HTTPClientTimeout, "timeout", cfg.HTTPClientTimeout, "HTTP client timeout")
-	flags.IntVar(&cfg.Retries, "retries", cfg.Retries, "number of retries for requests")
+	flags.IntVar(&cfg.Retries, "retries", cfg.Retries, "maximum attempts per page, including the first (at least 1)")
 	flags.Float64Var(&cfg.RateLimit, "rate-limit", cfg.RateLimit, "maximum requests per second (0 disables)")
 	flags.DurationVar(&cfg.MinInterval, "min-interval", cfg.MinInterval, "minimum interval between requests (0 disables)")
 
@@ -55,7 +55,7 @@ func NewRootCommand(cfg RootConfig, deps RootDeps) *cobra.Command {
 	flags.BoolVar(&cfg.ForceProgress, "progress", cfg.ForceProgress, "force enable progress output")
 	flags.BoolVar(&cfg.NoProgress, "no-progress", cfg.NoProgress, "disable progress output")
 	flags.BoolVar(&cfg.StrictInput, "strict", cfg.StrictInput, "return non-zero if any input is invalid")
-	flags.BoolVar(&cfg.BestEffort, "best-effort", cfg.BestEffort, "always exit 0 while logging fetch errors")
+	flags.BoolVar(&cfg.BestEffort, "best-effort", cfg.BestEffort, "ignore only fetch errors when setting the exit status")
 	flags.BoolVar(&cfg.DedupeOutput, "dedupe", cfg.DedupeOutput, "remove duplicate output IDs before output")
 	flags.BoolVar(&cfg.NoSortOutput, "no-sort", cfg.NoSortOutput, "skip sorting output IDs for faster output")
 	flags.BoolVar(&cfg.JSONOutput, "json", cfg.JSONOutput, "emit JSON output to stdout")

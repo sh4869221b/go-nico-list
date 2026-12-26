@@ -20,6 +20,12 @@ type httpCommandOutputMode struct {
 	adaptive bool
 }
 
+var lineAndJSONOutputModes = []httpCommandOutputMode{
+	{name: "sorted"},
+	{name: "no-sort", noSort: true},
+	{name: "json", json: true},
+}
+
 var httpCommandOutputModes = []httpCommandOutputMode{
 	{name: "line"},
 	{name: "unordered", noSort: true},

@@ -219,9 +219,7 @@ func (m *HTTPMetrics) endAttempt(status int, err error, elapsed time.Duration) {
 	defer m.mu.Unlock()
 	m.initLocked()
 	m.advanceInFlightLocked(m.now())
-	if m.inFlight > 0 {
-		m.inFlight--
-	}
+	m.inFlight--
 	m.durations[slices.Index(httpDurationNames[:], "service")].observe(elapsed)
 	switch {
 	case status == http.StatusOK:

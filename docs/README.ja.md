@@ -77,7 +77,7 @@ go-nico-list --stdin --json < users.txt
 | `--no-sort` | 動画 ID の数値順ソートを省略 | `false` |
 | `--json` | JSON レポートを標準出力に書き込む | `false` |
 | `--strict` | 無効な入力があれば非ゼロで終了 | `false` |
-| `--best-effort` | 取得エラーだけなら正常終了 | `false` |
+| `--best-effort` | 終了ステータスの判定で取得エラーだけを無視 | `false` |
 | `-T, --concurrency-targets` | 同時に取得する対象の数（1 以上） | `3` |
 | `-P, --concurrency-pages` | 対象ごとに同時取得するページ数（1 以上） | `1` |
 | `-H, --concurrency-http` | コマンド全体の HTTP 同時リクエスト数の上限（0 で追加上限なし） | `0` |

@@ -138,19 +138,17 @@ func TestAdaptiveRateWaiterRechecksNewCooldown(t *testing.T) {
 
 func TestAdaptiveRetryCombinesSharedDeadline(t *testing.T) {
 	clock := useAdaptiveTestClock(t)
-	original := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = original })
 	calls := 0
-	http.DefaultTransport = controlRoundTripper(func(r *http.Request) (*http.Response, error) {
+	client := &http.Client{Timeout: time.Second, Transport: controlRoundTripper(func(r *http.Request) (*http.Response, error) {
 		calls++
 		status := 200
 		if calls == 1 {
 			status = 429
 		}
 		return &http.Response{StatusCode: status, Header: http.Header{"Retry-After": []string{"2"}}, Body: io.NopCloser(strings.NewReader("ok")), Request: r}, nil
-	})
+	})}
 	c := NewAdaptiveConcurrencyControl(8, false, true)
-	res, err := retriesRequest(context.Background(), "http://fixture.invalid", newAPIClient(time.Second), 2, nil, c, nil)
+	res, err := retriesRequest(context.Background(), "http://fixture.invalid", client, 2, nil, c, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,18 +240,16 @@ func TestAdaptiveBodyOutcomeAndCallerCancellation(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			useAdaptiveTestClock(t)
-			original := http.DefaultTransport
-			t.Cleanup(func() { http.DefaultTransport = original })
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			http.DefaultTransport = controlRoundTripper(func(r *http.Request) (*http.Response, error) {
+			client := &http.Client{Timeout: time.Second, Transport: controlRoundTripper(func(r *http.Request) (*http.Response, error) {
 				if tc.cancel {
 					cancel()
 				}
 				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: &failingControlBody{Reader: strings.NewReader(tc.payload), readErr: tc.readErr}, Request: r}, nil
-			})
+			})}
 			c := NewAdaptiveConcurrencyControl(8, false, false)
-			_, _ = fetchPage(ctx, "http://fixture.invalid", newAPIClient(time.Second), 1, nil, slog.New(slog.DiscardHandler), parseUserVideoPage, c)
+			_, _ = fetchPage(ctx, "http://fixture.invalid", client, 1, nil, slog.New(slog.DiscardHandler), parseUserVideoPage, c)
 			if got := c.Snapshot().Adaptive.OverloadErrors; got != tc.wantOverload {
 				t.Fatalf("overload errors = %d, want %d", got, tc.wantOverload)
 			}
@@ -273,20 +269,18 @@ func (b *adaptiveSlowCloseBody) Close() error { b.close(); return nil }
 
 func TestAdaptiveRetryAfterDeadlineStartsAtHeaders(t *testing.T) {
 	clock := useAdaptiveTestClock(t)
-	original := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = original })
 	calls := 0
 	var retryStarted time.Time
-	http.DefaultTransport = controlRoundTripper(func(r *http.Request) (*http.Response, error) {
+	client := &http.Client{Timeout: time.Second, Transport: controlRoundTripper(func(r *http.Request) (*http.Response, error) {
 		calls++
 		if calls == 1 {
 			return &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": []string{"1"}}, Body: &adaptiveSlowCloseBody{Reader: strings.NewReader(""), close: func() { clock.Advance(800 * time.Millisecond) }}, Request: r}, nil
 		}
 		retryStarted = clock.Now()
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("ok")), Request: r}, nil
-	})
+	})}
 	c := NewAdaptiveConcurrencyControl(8, false, false)
-	res, err := retriesRequest(context.Background(), "http://fixture.invalid", newAPIClient(time.Second), 2, nil, c, nil)
+	res, err := retriesRequest(context.Background(), "http://fixture.invalid", client, 2, nil, c, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

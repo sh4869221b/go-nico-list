@@ -65,7 +65,7 @@ func DefaultConfig() RootConfig {
 		DateBefore:        "99991231",
 		Concurrency:       3,
 		PageConcurrency:   1,
-		Retries:           10,
+		Retries:           5,
 		HTTPClientTimeout: 10 * time.Second,
 		BaseURL:           defaultUserBaseURL,
 		Version:           Version,

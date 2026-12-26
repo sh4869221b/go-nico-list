@@ -36,12 +36,12 @@ func TestHTTPMetricsRetryAndNaturalTermination(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			cfg := testFetchConfig(server.URL)
-			cfg.Retries, cfg.HTTPConcurrency, cfg.HTTPMetrics = 2, 1, true
+			cfg.HTTPConcurrency, cfg.HTTPMetrics = 1, true
 			cfg.AdaptiveConcurrency = adaptive
 			var logs bytes.Buffer
 			deps := newTestRootDeps()
 			deps.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
-			out, _, err := executeTestRootCommand(t, cfg, deps, "nicovideo.jp/user/1")
+			out, _, err := executeTestRootCommand(t, cfg, deps, "--retries=2", "nicovideo.jp/user/1")
 			if err != nil || out.String() != "sm8\n" {
 				t.Fatalf("stdout=%q error=%v", out.String(), err)
 			}

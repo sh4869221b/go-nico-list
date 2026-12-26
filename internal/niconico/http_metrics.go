@@ -183,9 +183,6 @@ func (m *HTTPMetrics) incrementLocked(name string) {
 }
 
 func (m *HTTPMetrics) advanceInFlightLocked(now time.Time) {
-	if now.Before(m.lastChange) {
-		return
-	}
 	m.inFlightSum += now.Sub(m.lastChange).Seconds() * float64(m.inFlight)
 	m.lastChange = now
 }

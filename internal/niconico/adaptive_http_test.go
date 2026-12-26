@@ -194,6 +194,9 @@ func TestAdaptiveShrunkLimitRejectsStaleReservation(t *testing.T) {
 		}
 	}
 	c.throttleAdaptive(&adaptiveAttempt{generation: 0}, time.Second)
+	if _, ready, err := c.adaptiveDispatch(t.Context(), 0, c.pauseEpoch); err != nil || ready {
+		t.Fatalf("dispatch during cooldown: ready=%t err=%v", ready, err)
+	}
 	clock.Advance(time.Second)
 	var permits []*adaptiveAttempt
 	for range 4 {

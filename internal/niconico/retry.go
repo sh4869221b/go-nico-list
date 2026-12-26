@@ -133,7 +133,7 @@ func sleepWithContext(ctx context.Context, d time.Duration) error {
 
 // retryAfterDelay parses Retry-After for 429 responses and returns a delay.
 func retryAfterDelay(res *http.Response) time.Duration {
-	if res == nil || res.StatusCode != http.StatusTooManyRequests {
+	if res.StatusCode != http.StatusTooManyRequests {
 		return 0
 	}
 	value := strings.TrimSpace(res.Header.Get("Retry-After"))

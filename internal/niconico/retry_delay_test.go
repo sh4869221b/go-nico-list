@@ -65,11 +65,6 @@ func TestRetryAfterDelay(t *testing.T) {
 		want   time.Duration
 	}{
 		{
-			name: "nil response",
-			res:  nil,
-			want: 0,
-		},
-		{
 			name: "non-429 ignored",
 			res:  &http.Response{StatusCode: http.StatusInternalServerError, Header: make(http.Header)},
 			want: 0,
@@ -136,7 +131,7 @@ func TestRetryAfterDelay(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.res != nil && tt.header != "" {
+			if tt.header != "" {
 				tt.res.Header.Set("Retry-After", tt.header)
 			}
 			if got := retryAfterDelay(tt.res); got != tt.want {

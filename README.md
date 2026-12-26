@@ -61,7 +61,7 @@ Keep the log file separate from the input file and redirected stdin. On Linux an
 - Successful runs exit with `0`. Invalid targets are logged and skipped. With `--strict`, they also cause a nonzero exit after valid results are printed.
 - Fetch errors normally cause a nonzero exit. The command keeps partial results and logs the errors. `--best-effort` suppresses only the fetch error exit status.
 - Missing input, invalid options and input or output failures cause a nonzero exit.
-- A fetch that returns `context.Canceled` or `context.DeadlineExceeded` counts as an empty success for that target.
+- A fetch interrupted by caller cancellation or the caller's deadline counts as an empty success for that target.
 
 ## Flags
 
@@ -105,6 +105,7 @@ Keep the log file separate from the input file and redirected stdin. On Linux an
 
 The command fetches page 1 first. With a known `totalCount` and parallel page fetching, that count bounds the remaining page range. With `-P 1` or an unknown total, it fetches sequentially until an empty page or HTTP 404. There is no user-configurable page or video limit. Large targets may require many requests.
 
+- `--timeout` applies to each HTTP attempt, including reading the body. A timeout retries the same page within the `--retries` budget. If attempts run out, the command keeps results from earlier pages and reports a fetch error. Use `--retries 1` to stop after the first attempt.
 - An incomplete HTTP 200 body, including empty or truncated JSON, triggers another attempt on the same page. A non-200 `meta.status` inside a successful response produces a warning and processing continues.
 - HTTP statuses other than 200 and 404 cause a fetch error if attempts run out. HTTP 429 honors `Retry-After`.
 - Each successful response body is limited to 8 MiB after automatic gzip decompression. Larger bodies fail with `response body exceeds 8 MiB limit` before decoding, without retrying that page. Overall memory usage can exceed this per-response limit.

@@ -109,3 +109,22 @@ func TestGetVideoListPageConcurrencyCancelsToEmptyResult(t *testing.T) {
 		t.Fatal("expected canceled fetch to finish")
 	}
 }
+
+func TestEarlierEmptyPageSupersedesTimeout(t *testing.T) {
+	timedOut := make(chan struct{})
+	fetch := func(page int, _ []string) pageResult {
+		if page == 3 {
+			close(timedOut)
+			return pageResult{page: page, err: context.DeadlineExceeded}
+		}
+		select {
+		case <-timedOut:
+		case <-t.Context().Done():
+		}
+		return pageResult{page: page, exhausted: true}
+	}
+	ids, err := collectPagesParallel(t.Context(), []string{"sm1"}, 2, 3, 2, fetch, nil)
+	if err != nil || !slices.Equal(ids, []string{"sm1"}) {
+		t.Fatalf("ids=%v err=%v", ids, err)
+	}
+}

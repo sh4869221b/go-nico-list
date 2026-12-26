@@ -446,9 +446,6 @@ func (a *adaptiveController) throttle(now time.Time, generation uint64, delay ti
 // a real dispatch. Pace the first current-limit starts after each pause. No
 // admission slot is needed while waiting for the resulting deadline.
 func (a *adaptiveController) dispatched(now time.Time) {
-	if now.Before(a.readyAt()) {
-		return
-	}
 	if a.recoveryStarts <= 0 {
 		a.nextStartAt = time.Time{}
 		return

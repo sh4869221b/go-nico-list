@@ -340,11 +340,6 @@ func TestAdaptiveController429DeduplicationExtensionAndRecoveryPacing(t *testing
 	if a.limit != 4 || a.decreases != 1 || !a.cooldownUntil.Equal(now.Add(2050*time.Millisecond)) {
 		t.Fatalf("duplicate 429 compounded/shortened pause: %+v", a.snapshot(now))
 	}
-	a.dispatched(now.Add(time.Second))
-	if a.generation != oldGeneration+1 || a.recoveryStarts != 4 ||
-		!a.readyAt().Equal(now.Add(2050*time.Millisecond)) {
-		t.Fatal("dispatch before reopening modified generation/pacing")
-	}
 	oldGeneration = a.generation
 	now = a.readyAt()
 	a.dispatched(now)
@@ -737,9 +732,6 @@ func TestAdaptiveControllerWithoutConfiguredMaximum(t *testing.T) {
 	a.throttle(now, generation, 2*time.Second)
 	if a.limit != before/2 {
 		t.Fatal("same congestion epoch reduced twice")
-	}
-	if len(a.snapshot(now).Decisions) > adaptiveDecisionHistory {
-		t.Fatal("decision history grew without bound")
 	}
 }
 

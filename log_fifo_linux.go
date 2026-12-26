@@ -117,14 +117,10 @@ func openLogFIFOInChild(ctx context.Context, path string, expected os.FileInfo) 
 }
 
 func makeLogFIFOSocketPair() (*os.File, *os.File, error) {
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
-	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, nil, err
 	}
-	unix.CloseOnExec(fds[0])
-	unix.CloseOnExec(fds[1])
 	return os.NewFile(uintptr(fds[0]), "log FIFO socket"), os.NewFile(uintptr(fds[1]), "log FIFO child socket"), nil
 }
 
